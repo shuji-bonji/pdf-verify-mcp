@@ -2,6 +2,37 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.35.1] - 2026-12-05
+
+Proposed version: 0.35.1 (the maintainer decides). Dependency update only:
+**normativepdf 0.9.1 → 0.10.0**, **@normativepdf/recover 0.1.3 → 0.2.0** and
+**@shuji-bonji/pdf-constraints 0.7.2 → 0.7.3**. The tools, their schemas and their verdicts are
+unchanged.
+
+### Changed
+
+- **normativepdf 0.10.0** adds a byte source (`ByteSource`) that the parser and the xref readers
+  accept in place of a `Uint8Array`. This server still reads every input into a `Uint8Array`.
+- **@normativepdf/recover 0.2.0**: `openDocument` and `walkXrefChain` (used by the revision diff
+  in `verify_integrity`) try the trailing `startxref` first and gather every `startxref` only
+  when the chain stops. What `walkXrefChain` returns — the sections, `stop`,
+  `newestSectionUnreadable`, `truncated`, `linearized`, `continuedPastStop` — is the same as in
+  0.1.3.
+- **@shuji-bonji/pdf-constraints 0.7.3** carries the same two versions, so `npm ls normativepdf`
+  shows a single, deduped 0.10.0. Its tables and verdicts are unchanged. The Markdown body of
+  `validate_clauses` names it ("Decided by: @shuji-bonji/pdf-constraints 0.7.3").
+
+### Acceptance
+
+- Golden A/B (`scripts/golden.mjs`, 2,955 specimens × 7 tools, JSON and Markdown, same `dist/`,
+  only the three dependencies swapped): no verdict, observation or error changed. The only
+  differences are the `validationTime` of `verify_signatures` (the clock at the time of the run;
+  17 files) and, in Markdown, the constraints version in the "Decided by" line of
+  `validate_clauses` (2,953 files). Every differing file was compared in full after replacing
+  those two values, and none differed further.
+- The CI list (`check:engines`, `check`, `typecheck`, tests on Node 22 and Node 20, `build`,
+  `check:public-types`) passes; 317 tests pass.
+
 ## [0.35.0] - 2026-11-06
 
 Proposed version: 0.35.0 (the maintainer decides). OpenSpec changes
