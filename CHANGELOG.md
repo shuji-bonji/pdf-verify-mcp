@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+Proposed version: 0.36.1 (the maintainer decides). Clearer refusal; nothing new is refused and
+nothing refused before is now allowed. Changed `SPEC-VERIFY-LOCATIONS-002`. OpenSpec change
+`clearer-refusals`.
+
+### Changed
+
+- A relative `file_path` that leads outside the input folders and the output folder through a
+  symbolic link inside them is refused with `INVALID_ARGUMENT` (`detail.reason:
+  OUTSIDE_LOCATIONS`) instead of `DOC_NOT_FOUND` (`NOT_FOUND_IN_LOCATIONS`). The link target is
+  neither checked for existence nor written in the response. `src/services/locations.ts` is the
+  same file in pdf-reader-mcp, pdf-verify-mcp and pdf-writer-mcp.
+
 ## [0.36.0] - 2026-12-12
 
 Proposed version: 0.36.0 (the maintainer decides). **Breaking: the folders this server may read

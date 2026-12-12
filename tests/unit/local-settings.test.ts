@@ -165,6 +165,36 @@ describe('file_path は読んでよい場所（入力の置き場所と出力先
     expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
   });
 
+  it('SPEC-VERIFY-LOCATIONS-002 外を指すシンボリックリンクの相対パスは OUTSIDE_LOCATIONS で断る', async () => {
+    process.env.PDF_INPUT_DIRS = inside;
+    try {
+      await symlink(pdfOutside, join(inside, 'innocent-link.pdf'));
+    } catch {
+      return; // シンボリックリンクを作れない環境では飛ばす
+    }
+    const client = await connect();
+    const { body } = await callJson(client, 'verify_integrity', { file_path: 'innocent-link.pdf' });
+    expect(body.code).toBe('INVALID_ARGUMENT');
+    expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
+    expect(body.detail?.argument).toBe('file_path');
+    expect(JSON.stringify(body)).not.toContain('work-other');
+  });
+
+  it('SPEC-VERIFY-LOCATIONS-002 外を指すフォルダーのリンクの下は、ファイルが無くても OUTSIDE_LOCATIONS で断る', async () => {
+    process.env.PDF_INPUT_DIRS = inside;
+    try {
+      await symlink(outside, join(inside, 'linked-folder'));
+    } catch {
+      return;
+    }
+    const client = await connect();
+    const { body } = await callJson(client, 'verify_integrity', {
+      file_path: 'linked-folder/no-such.pdf',
+    });
+    expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
+    expect(JSON.stringify(body)).not.toContain('work-other');
+  });
+
   it('SPEC-VERIFY-LOCATIONS-003 断った本文に引数・パス・場所と環境変数の名前がある', async () => {
     process.env.PDF_INPUT_DIRS = inside;
     const client = await connect();
