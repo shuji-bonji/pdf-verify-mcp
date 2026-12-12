@@ -21,5 +21,5 @@
 ## 3. 確認
 
 - [x] 3.1 CI の一覧（check:engines・check・typecheck・test・build・check:public-types）と `openspec validate --all`・`spec-ids check` が終了コード 0
-- [ ] 3.2 人が proposal.md に `approved` と `pr` を書き、`openspec archive local-settings` の commit を足す
+- [x] 3.2 人が proposal.md に `approved` と `pr` を書き、`openspec archive local-settings` の commit を足す
 - [ ] 3.3 `npm version minor`（0.36.0）、署名、push、タグ、公開は人が行う

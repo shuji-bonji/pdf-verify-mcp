@@ -33,7 +33,7 @@ introduced_by: family-error-contract
 
 ### Requirement: SPEC-VERIFY-COMMON-ERRORS-002 同じ状況には family の共通語彙の code を返す
 
-ファイルと引数の失敗には、houki-hub family の共通語彙の `code` を返す（SHALL）。渡したパスにファイルが無いときは `DOC_NOT_FOUND`、引数の誤り（パスが無い・相対パス・パスが通常のファイルでない・不正な flavour）は `INVALID_ARGUMENT` で、細かい理由を `detail.reason`（`MISSING_PATH`・`RELATIVE_PATH`・`NOT_A_FILE`・`INVALID_FLAVOUR`）に書く（SHALL）。サイズの上限を超えたときは `FILE_TOO_LARGE`、暗号化のため判定しないときは `ENCRYPTED_PDF` にする（SHALL）。サーバー固有のコードは `INVALID_BYTE_RANGE`・`WRONG_PASSWORD`・`VERAPDF_NOT_FOUND`・`VERAPDF_NOT_AVAILABLE`・`VERAPDF_NO_RESULT` だけで、共通語彙と同じ意味の別名を返さない（SHALL）。
+ファイルと引数の失敗には、houki-hub family の共通語彙の `code` を返す（SHALL）。渡したパスにファイルが無いときは `DOC_NOT_FOUND`、引数の誤り（パスが無い・パスが通常のファイルでない・不正な flavour・読んでよい場所の外）は `INVALID_ARGUMENT` で、細かい理由を `detail.reason`（`MISSING_PATH`・`NOT_A_FILE`・`INVALID_FLAVOUR`・`OUTSIDE_LOCATIONS` など。場所の理由は locations）に書く（SHALL）。相対パスは 0.36.0 から読んでよい場所を基準に解決し、見つからなければ `DOC_NOT_FOUND`（`detail.reason: NOT_FOUND_IN_LOCATIONS`）とする（SHALL）。サイズの上限を超えたときは `FILE_TOO_LARGE`、暗号化のため判定しないときは `ENCRYPTED_PDF` にする（SHALL）。サーバー固有のコードは `INVALID_BYTE_RANGE`・`WRONG_PASSWORD`・`VERAPDF_NOT_FOUND`・`VERAPDF_NOT_AVAILABLE`・`VERAPDF_NO_RESULT` だけで、共通語彙と同じ意味の別名を返さない（SHALL）。
 
 #### Scenario: 存在しないパスは DOC_NOT_FOUND
 
@@ -42,8 +42,18 @@ introduced_by: family-error-contract
 
 #### Scenario: 相対パスは INVALID_ARGUMENT
 
-- **WHEN** 相対パスを渡す
-- **THEN** `code` は `INVALID_ARGUMENT`、`detail.reason` は `RELATIVE_PATH`
+- **WHEN** `..` を含む相対パスを渡す
+- **THEN** `code` は `INVALID_ARGUMENT`、`detail.reason` は `OUTSIDE_LOCATIONS`（0.35.1 までは、相対パスはすべて `RELATIVE_PATH` で断っていた）
+
+#### Scenario: 見つからない相対パスは DOC_NOT_FOUND
+
+- **WHEN** 読んでよい場所のどこにも無い相対パスを渡す
+- **THEN** `code` は `DOC_NOT_FOUND`、`detail.reason` は `NOT_FOUND_IN_LOCATIONS`
+
+#### Scenario: 読んでよい場所の外は INVALID_ARGUMENT
+
+- **WHEN** 読んでよい場所の外の絶対パスを渡す
+- **THEN** `code` は `INVALID_ARGUMENT`、`detail.reason` は `OUTSIDE_LOCATIONS`
 
 #### Scenario: フォルダーは INVALID_ARGUMENT
 
@@ -76,7 +86,7 @@ introduced_by: family-error-contract
 
 ### Requirement: SPEC-VERIFY-COMMON-ERRORS-004 7 ツールは同じパスの失敗に同じ code を返す
 
-7 ツール（`verify_signatures`・`verify_integrity`・`detect_pades_level`・`identify_conformance`・`validate_conformance`・`validate_clauses`・`evaluate_policy`）は、文書を開く前に同じパスの検査（パスが有る・絶対パス・ファイルが有る・通常のファイル・サイズの上限）を通し、同じ入力に同じ `code` を返す（SHALL）。ファイルが無いことを `INVALID_PDF`（文書についての所見）として返さない（SHALL）。
+7 ツール（`verify_signatures`・`verify_integrity`・`detect_pades_level`・`identify_conformance`・`validate_conformance`・`validate_clauses`・`evaluate_policy`）は、文書を開く前に同じパスの検査（パスが有る・読んでよい場所の中・ファイルが有る・通常のファイル・サイズの上限）を通し、同じ入力に同じ `code` を返す（SHALL）。ファイルが無いことを `INVALID_PDF`（文書についての所見）として返さない（SHALL）。
 
 #### Scenario: validate_clauses も存在しないパスは DOC_NOT_FOUND
 
@@ -90,8 +100,13 @@ introduced_by: family-error-contract
 
 #### Scenario: validate_clauses も相対パスは INVALID_ARGUMENT
 
-- **WHEN** `validate_clauses` に相対パスを渡す
-- **THEN** `code` は `INVALID_ARGUMENT`、`detail.reason` は `RELATIVE_PATH`
+- **WHEN** `validate_clauses` に `..` を含む相対パスを渡す
+- **THEN** `code` は `INVALID_ARGUMENT`、`detail.reason` は `OUTSIDE_LOCATIONS`
+
+#### Scenario: validate_clauses も見つからない相対パスは DOC_NOT_FOUND
+
+- **WHEN** `validate_clauses` に、読んでよい場所のどこにも無い相対パスを渡す
+- **THEN** `code` は `DOC_NOT_FOUND`、`detail.reason` は `NOT_FOUND_IN_LOCATIONS`
 
 ### Requirement: SPEC-VERIFY-COMMON-ERRORS-005 retryable は code ごとに 1 つの値にする
 
@@ -99,7 +114,7 @@ introduced_by: family-error-contract
 
 #### Scenario: 引数の誤りは再試行できる
 
-- **WHEN** 相対パスを渡す
+- **WHEN** 読んでよい場所の外の絶対パスを渡す
 - **THEN** `retryable` は `true`
 
 #### Scenario: 文書の所見は再試行できない
