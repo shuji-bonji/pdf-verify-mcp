@@ -48,7 +48,7 @@ The mapping and its evaluation live in @shuji-bonji/pdf-constraints; this tool r
 Bundled domains: ${listClauseDomains().join(', ')}
 
 Args:
-  - file_path (string): Absolute path to a local PDF file
+  - file_path (string): Path to a local PDF file (absolute, or relative to the input / output folders)
   - response_format ('markdown' | 'json'): Output format (default: 'markdown')
   - domains (string[], optional): Restrict to specific domains
   - given (object, optional): External facts, e.g. { "isSubset": true }

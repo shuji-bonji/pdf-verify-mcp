@@ -56,7 +56,7 @@ Hybrid engine: when veraPDF is installed (PDF_VERIFY_VERAPDF env var or on PATH)
   - PDF/UA (${PDFUA_NATIVE_RULE_COUNT} rules): MarkInfo/Marked, StructTreeRoot, pdfuaid declaration, /Lang, DisplayDocTitle, document title, Figure /Alt, image tagging, heading hierarchy, table TH/TR, Link /Contents
 
 Args:
-  - file_path (string): Absolute path to a local PDF file
+  - file_path (string): Path to a local PDF file (absolute, or relative to the input / output folders)
   - response_format ('markdown' | 'json'): Output format (default: 'markdown')
   - flavour (string, optional): e.g. "pdfa-2b", "pdfa-4", "pdfa-4f", "pdfua-1". Defaults to the XMP declaration (PDF/A wins when both are declared; fallback: pdfa-2b). PDF/A-4 has no A/B/U level, so there is no "pdfa-4b"
   - engine ('auto' | 'verapdf' | 'native'): Engine selection (default: 'auto')
