@@ -2,6 +2,37 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.36.2] - proposed
+
+Proposed version: 0.36.2 (the maintainer decides; `package.json` still says 0.36.1). Dependency
+update only: **normativepdf 0.10.0 → 0.12.0**, **@normativepdf/recover 0.2.0 → 0.2.1** and
+**@shuji-bonji/pdf-constraints 0.7.3 → 0.7.4**. No tool, argument or verdict changes. No OpenSpec
+change.
+
+### Changed
+
+- The three are pinned exactly and raised together, so `npm ls normativepdf` shows a single,
+  deduped 0.12.0. This makes `readNumberTree` / `readParentTree` (normativepdf 0.11.0 and later)
+  usable here, which the parent-tree check of #44 needs. Nothing calls them yet.
+- `validate_clauses` reports the version of the package that decided: its `Decided by` line and
+  `constraintsVersion` now say 0.7.4. The tables are unchanged (font-embedding v1,
+  document-metadata v1, annotation v1).
+
+### Acceptance
+
+- Golden A/B (`scripts/golden.mjs`; `tests/fixtures/generated`, veraPDF-corpus and pdf20examples;
+  2,922 specimens × 7 tools = 20,454 calls; only the three dependencies swapped):
+  - `--format json`: 12 differences, all in `verify_signatures`, and all 12 are the
+    `validationTime.time` of the run (the clock at the moment of the call) and nothing else.
+  - `--format markdown`: the same 12 (`Validation time:` line), plus the `Decided by` line of
+    `validate_clauses` in every specimen (`0.7.3` → `0.7.4`) and nothing else.
+  - No verdict, count or `isError` differs. veraPDF was not installed where this was measured, so
+    `validate_conformance` ran its built-in rules on both sides. The `.golden/specimens` and
+    `_wout` sets were not at hand; without a specimen that returns `isError`, one of the
+    instrument's 20-odd self-checks (`golden.mjs t3`, "unreadable → readable") could not run.
+- The CI list (`check:engines`, `check`, `typecheck`, `build`, `check:public-types`, `test`) and
+  `openspec validate --all` / `spec-ids check` pass on Node 22.23.5; 345 tests pass.
+
 ## [0.36.1] - 2026-12-12
 
 Proposed version: 0.36.1 (the maintainer decides). Clearer refusal; nothing new is refused and
