@@ -29,7 +29,7 @@ change.
   - No verdict, count or `isError` differs. veraPDF was not installed where this was measured, so
     `validate_conformance` ran its built-in rules on both sides. The `.golden/specimens` and
     `_wout` sets were not at hand; without a specimen that returns `isError`, one of the
-    instrument's 20-odd self-checks (`golden.mjs t3`, "unreadable → readable") could not run.
+    instrument's self-checks (`golden.mjs t3`, "unreadable → readable") could not run.
 - The CI list (`check:engines`, `check`, `typecheck`, `build`, `check:public-types`, `test`) and
   `openspec validate --all` / `spec-ids check` pass on Node 22.23.5; 345 tests pass.
 
