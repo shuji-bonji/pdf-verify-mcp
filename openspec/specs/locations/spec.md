@@ -1,3 +1,8 @@
+---
+spec_id: VERIFY
+kind: common
+introduced_by: local-settings
+---
 # locations Specification
 
 ## Purpose
