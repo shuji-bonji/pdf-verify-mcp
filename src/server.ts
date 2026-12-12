@@ -8,7 +8,7 @@
  */
 import { McpServer } from '@modelcontextprotocol/server';
 import { PACKAGE_INFO, SERVER_NAME } from './config.js';
-import { allowedDirsNotice } from './services/allowed-dirs.js';
+import { locationsNotice } from './services/locations.js';
 import { registerAllTools } from './tools/index.js';
 
 /**
@@ -77,7 +77,7 @@ export function buildServer(): McpServer {
       name: SERVER_NAME,
       version: PACKAGE_INFO.version,
     },
-    { instructions: allowedDirsNotice() + INSTRUCTIONS },
+    { instructions: locationsNotice() + INSTRUCTIONS },
   );
 
   registerAllTools(server);

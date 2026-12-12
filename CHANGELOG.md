@@ -6,33 +6,47 @@ All notable changes to this project will be documented in this file.
 
 Proposed version: 0.36.0 (the maintainer decides). **Breaking: the folders this server may read
 must now be set, and trust anchors / trusted OCSP responders are no longer tool arguments.** See
-*Migration* below first. OpenSpec change `local-settings` (new capability `allowed-dirs`,
-`SPEC-VERIFY-ALLOWED-DIRS-001`–`004`; `SPEC-VERIFY-VERIFY-SIGNATURES-002`–`004`).
+*Migration* below first. OpenSpec change `local-settings` (new capability `locations`,
+`SPEC-VERIFY-LOCATIONS-001`–`005`; `SPEC-VERIFY-VERIFY-SIGNATURES-002`–`004`;
+`SPEC-VERIFY-COMMON-ERRORS-002`, `004`, `005`).
+
+The folders are set by purpose and shared by pdf-reader-mcp 0.35.0, pdf-verify-mcp 0.36.0 and
+pdf-writer-mcp 0.35.0: **input folders** (`PDF_INPUT_DIRS` / `inputDirs`, read only) and **one
+output folder** (`PDF_OUTPUT_DIR` / `outputDir`, where pdf-writer-mcp writes). This server reads
+from both. The single `allowedDirs` setting of pdf-writer-mcp 0.34.0 is replaced and is **not**
+read any more.
 
 ### Migration (do this before upgrading)
 
-1. Pick the folders whose PDFs the server should read.
+1. Pick the folders whose PDFs the server should read (input folders), and the folder where
+   pdf-writer-mcp writes its results (output folder), if you use it.
 2. Either add them to the server's `env` in your MCP client configuration:
 
    ```json
-   "env": { "PDF_VERIFY_ALLOWED_DIRS": "/absolute/path/to/pdf-work" }
+   "env": {
+     "PDF_INPUT_DIRS": "/absolute/path/to/pdf-in",
+     "PDF_OUTPUT_DIR": "/absolute/path/to/pdf-out"
+   }
    ```
 
-   (separate folders with `:`, or `;` on Windows), **or**, if you installed the server as a plugin
-   (plugin hosts do not pass environment variables), write them to
+   (separate input folders with `:`, or `;` on Windows), **or**, if you installed the server as a
+   plugin (plugin hosts do not pass environment variables), write them to
    `~/.config/pdf-agent-stack/config.json`. The file is shared with pdf-reader-mcp and
-   pdf-writer-mcp; if you already wrote `allowedDirs` for pdf-writer-mcp 0.34.0, nothing more is
-   needed for this step.
+   pdf-writer-mcp, so one file configures all three.
 
    ```json
    {
-     "allowedDirs": ["/absolute/path/to/pdf-work"],
+     "inputDirs": ["/absolute/path/to/pdf-in"],
+     "outputDir": "/absolute/path/to/pdf-out",
      "trustAnchors": ["/absolute/path/to/anchors"],
      "trustedOcspResponders": ["/absolute/path/to/responder.pem"],
      "privateHosts": ["ocsp.intra.example"]
    }
    ```
 
+   If you wrote `allowedDirs` for pdf-writer-mcp 0.34.0, move those folders to `inputDirs` (read)
+   and `outputDir` (write) and delete `allowedDirs`. It is not reinterpreted; while it is still
+   there, the server prints a warning on stderr.
 3. If you passed `trust_anchors` or `trusted_ocsp_responders` in tool calls, move those paths to
    `PDF_VERIFY_TRUST_ANCHORS` / `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` or to `trustAnchors` /
    `trustedOcspResponders` in the config file. A single folder in `PDF_VERIFY_TRUST_ANCHORS` works
@@ -61,23 +75,30 @@ must now be set, and trust anchors / trusted OCSP responders are no longer tool 
   `read_url`; non-public destinations are not contacted and that source reports `unknown` with
   `not a public address` in `detail`. Responses are read up to `PDF_VERIFY_MAX_REVOCATION_BYTES`
   (default 32 MiB).
-- **`file_path` accepted any path.** The 7 tools now read only inside the allowed folders. The
-  real path (symbolic links resolved) must be an allowed folder or inside one; a sibling folder that
-  only shares a name prefix is outside. Outside paths are refused before the file is opened or its
-  existence checked, so the response no longer tells whether a file exists there.
+- **`file_path` accepted any path.** The 7 tools now read only inside the input folders and the
+  output folder. The real path (symbolic links resolved) must be one of those folders or inside
+  one; a sibling folder that only shares a name prefix is outside. Outside paths are refused before
+  the file is opened or its existence checked, so the response no longer tells whether a file
+  exists there.
 
 ### Added
 
-- `PDF_VERIFY_ALLOWED_DIRS` / `allowedDirs` (required), `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` /
-  `trustedOcspResponders`, `trustAnchors`, `PDF_VERIFY_PRIVATE_HOSTS` / `privateHosts`,
-  `PDF_VERIFY_MAX_REVOCATION_BYTES`. The config file is
-  `$XDG_CONFIG_HOME/pdf-agent-stack/config.json` (`~/.config` by default;
+- `PDF_INPUT_DIRS` / `inputDirs` and `PDF_OUTPUT_DIR` / `outputDir` (at least one is required),
+  `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` / `trustedOcspResponders`, `trustAnchors`,
+  `PDF_VERIFY_PRIVATE_HOSTS` / `privateHosts`, `PDF_VERIFY_MAX_REVOCATION_BYTES`. The config file
+  is `$XDG_CONFIG_HOME/pdf-agent-stack/config.json` (`~/.config` by default;
   `PDF_AGENT_STACK_CONFIG` points elsewhere); the environment variable wins; the file is read on
   every call.
-- Refusals are `INVALID_ARGUMENT` with `detail.reason` `OUTSIDE_ALLOWED_DIRS` (or
-  `ALLOWED_DIRS_NOT_SET`, with `detail.configPath`), `detail.argument` (`file_path`),
-  `detail.path` as given and `detail.allowedDirs`.
-- Startup notes on stderr (allowed folders, loaded trust anchors and responders) and an
+- `file_path` may be relative. It is looked up in each input folder and in the output folder:
+  one match is read (the response's `file_path` is the resolved absolute path); several matches
+  are refused with `detail.reason: "AMBIGUOUS_PATH"` and `detail.candidates`; no match is
+  `DOC_NOT_FOUND` with `detail.reason: "NOT_FOUND_IN_LOCATIONS"`. A relative path with `..` is
+  refused.
+- Refusals are `INVALID_ARGUMENT` with `detail.reason` `OUTSIDE_LOCATIONS` (or
+  `LOCATIONS_NOT_SET`, with `detail.configPath`), `detail.argument` (`file_path`), `detail.path`
+  as given, `detail.inputDirs` and `detail.outputDir`.
+- Startup notes on stderr (input and output folders, loaded trust anchors and responders, a
+  warning when `allowedDirs` or `PDF_WRITER_ALLOWED_DIRS` is still set) and an
   `IMPORTANT — NOT CONFIGURED` notice at the top of the `initialize` instructions.
 - `SECURITY.md`. Dependency `undici` 7.30.5.
 
@@ -85,6 +106,7 @@ must now be set, and trust anchors / trusted OCSP responders are no longer tool 
 
 - `engines.node` is `>=20.18.1` (was `>=20`), the minimum `undici` 7 supports.
 - `PDF_VERIFY_TRUST_ANCHORS` accepts several folders and files separated by the OS path delimiter.
+- A relative `file_path` used to be refused with `INVALID_ARGUMENT`; it is now resolved as above.
 
 ### Removed
 

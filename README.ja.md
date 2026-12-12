@@ -89,13 +89,22 @@ NonEmbeddedFonts・DevDepGS_*。
 
 ## 読めるフォルダーと起動時の設定（0.36.0 から必須）
 
-このサーバーは、**許可したフォルダーの中の PDF だけ**を読みます。0.36.0 から、この設定は**必須**です。`file_path` は、シンボリックリンクを解いた実際のパスが許可したフォルダーのどれかの中に無ければ、ファイルを開く前に（ファイルがあるかどうかも確かめずに）`INVALID_ARGUMENT` で断ります。`detail` には、引数の名前（`argument`）、渡されたパス（`path`）、許可したフォルダー（`allowedDirs`）が入ります。
+このサーバーは、**利用者が設定したフォルダーの中の PDF だけ**を読みます。0.36.0 から、この設定は**必須**です。フォルダーは目的ごとに 2 種類あり、同じ設定を pdf-reader-mcp・pdf-verify-mcp・pdf-writer-mcp の 3 つで共有します。
 
-場所と信頼に関わる値は、ツールの引数ではなく、サーバーを起動する人が決めます。環境変数か、設定ファイル `~/.config/pdf-agent-stack/config.json`（`$XDG_CONFIG_HOME/pdf-agent-stack/config.json`。`PDF_AGENT_STACK_CONFIG` で別の場所を指せます）に書きます。両方あれば環境変数が優先します。設定ファイルは pdf-reader-mcp・pdf-writer-mcp と共有するので、`allowedDirs` と `privateHosts` は 1 か所に書けば 3 つのサーバーに効きます。**plugin として入れたときは設定ファイルを使ってください**（plugin のホストはサーバーに環境変数を渡しません）。
+- **入力の置き場所**（`PDF_INPUT_DIRS`・`inputDirs`）: 確かめたい PDF を置くフォルダーです。サーバーは読むだけで、書き込みません。複数指定できます。
+- **出力先**（`PDF_OUTPUT_DIR`・`outputDir`）: pdf-writer-mcp が結果を書くフォルダーです。このサーバーも読めるので、pdf-writer-mcp が作った PDF をファイル名だけで検証できます。
+
+`file_path` には絶対パスと相対パスのどちらも渡せます。
+
+- **絶対パス:** シンボリックリンクを解いた実際のパスが、上のどちらかのフォルダーの中に無ければ、ファイルを開く前に（ファイルがあるかどうかも確かめずに）`INVALID_ARGUMENT`（`detail.reason: "OUTSIDE_LOCATIONS"`）で断ります。
+- **相対パス**（例: `contracts/2026/signed.pdf`）: 入力の置き場所と出力先のそれぞれを基準に探します。1 か所で見つかればそのファイルを読み、応答の `file_path` に実際に読んだ絶対パスを返します。2 か所以上で見つかったときは `detail.reason: "AMBIGUOUS_PATH"` で断り、候補を `detail.candidates` に返します。どこにも無ければ `DOC_NOT_FOUND`（`detail.reason: "NOT_FOUND_IN_LOCATIONS"`）を返します。`..` を含む相対パスは断ります。
+
+場所と信頼に関わる値は、ツールの引数ではなく、サーバーを起動する人が決めます。環境変数か、設定ファイル `~/.config/pdf-agent-stack/config.json`（`$XDG_CONFIG_HOME/pdf-agent-stack/config.json`。`PDF_AGENT_STACK_CONFIG` で別の場所を指せます）に書きます。両方あれば環境変数が優先します。設定ファイルは 3 つのサーバーで共有するので、`inputDirs`・`outputDir`・`privateHosts` は 1 か所に書けば 3 つのサーバーに効きます。**plugin として入れたときは設定ファイルを使ってください**（plugin のホストはサーバーに環境変数を渡しません）。
 
 | 設定 | 環境変数 | 設定ファイルのキー | 書き方 |
 | --- | --- | --- | --- |
-| 読めるフォルダー（必須） | `PDF_VERIFY_ALLOWED_DIRS` | `allowedDirs` | 絶対パスのフォルダー。環境変数は `:`（Windows は `;`）で区切る |
+| 入力の置き場所（読むだけ） | `PDF_INPUT_DIRS` | `inputDirs` | 絶対パスのフォルダー。環境変数は `:`（Windows は `;`）で区切る |
+| 出力先 | `PDF_OUTPUT_DIR` | `outputDir` | 絶対パスのフォルダーを 1 つ |
 | 信頼アンカー | `PDF_VERIFY_TRUST_ANCHORS` | `trustAnchors` | 証明書のファイルか、証明書を置いたフォルダー（`*.pem` `*.crt` `*.cer` `*.der`）。環境変数は `:`（Windows は `;`）で区切る |
 | 信頼する OCSP レスポンダー | `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` | `trustedOcspResponders` | 同上 |
 | 失効確認で接続してよい社内ホスト | `PDF_VERIFY_PRIVATE_HOSTS` | `privateHosts` | ホスト名か IP アドレス。環境変数はカンマ区切り |
@@ -103,13 +112,15 @@ NonEmbeddedFonts・DevDepGS_*。
 
 ```json
 {
-  "allowedDirs": ["/Users/me/Documents/pdf-work"],
+  "inputDirs": ["/Users/me/Documents/pdf-in"],
+  "outputDir": "/Users/me/Documents/pdf-out",
   "trustAnchors": ["/Users/me/.config/pdf-agent-stack/anchors"],
   "privateHosts": ["ocsp.intra.example"]
 }
 ```
 
-- **読めるフォルダーの設定が無いとき:** サーバーは起動しますが、標準エラーに目立つ告知を出し、`instructions` の先頭に `IMPORTANT — NOT CONFIGURED` を置き、すべての呼び出しを断ります（`detail.reason: "ALLOWED_DIRS_NOT_SET"`）
+- **どちらのフォルダーも設定していないとき:** サーバーは起動しますが、標準エラーに目立つ告知を出し、`instructions` の先頭に `IMPORTANT — NOT CONFIGURED` を置き、すべての呼び出しを断ります（`detail.reason: "LOCATIONS_NOT_SET"`）
+- **pdf-writer-mcp 0.34.0 の `allowedDirs` は読みません。** そのフォルダーを `inputDirs` と `outputDir` に移してください。`allowedDirs` が残っている間は、起動時に標準エラーへ警告を出します
 - 0.35.1 までの `trust_anchors`・`trusted_ocsp_responders` 引数は削除しました。渡すと引数の誤りになります
 - `check_revocation: "online"` は、公開でないアドレス（ループバック・社内ネットワーク・リンクローカル・クラウドのメタデータなど）に接続しません。その接続先の失効確認の結果は `unknown` になり、`detail` に理由が出ます。社内 CA の OCSP・CRL を使うときは `privateHosts` に書いてください
 - 対象外: 確かめてから読むまでの間にシンボリックリンクを差し替えること（同じマシンでプロセスを動かせる相手）
@@ -229,13 +240,13 @@ Plugin として（[shuji-bonji/claude-plugins](https://github.com/shuji-bonji/c
     "pdf-verify": {
       "command": "npx",
       "args": ["-y", "@shuji-bonji/pdf-verify-mcp@latest"],
-      "env": { "PDF_VERIFY_ALLOWED_DIRS": "/absolute/folder" }
+      "env": { "PDF_INPUT_DIRS": "/absolute/folder", "PDF_OUTPUT_DIR": "/absolute/output-folder" }
     }
   }
 }
 ```
 
-`PDF_VERIFY_ALLOWED_DIRS`（または設定ファイルの `allowedDirs`）を設定してください。0.36.0 から、設定が無いとすべての呼び出しを断ります。[読めるフォルダーと起動時の設定](#読めるフォルダーと起動時の設定0360-から必須)を参照してください。
+`PDF_INPUT_DIRS` と `PDF_OUTPUT_DIR` の少なくとも一方（または設定ファイルの `inputDirs`・`outputDir`）を設定してください。0.36.0 から、設定が無いとすべての呼び出しを断ります。[読めるフォルダーと起動時の設定](#読めるフォルダーと起動時の設定0360-から必須)を参照してください。
 
 > **`@latest` を付ける（またはバージョンを固定する）ことを推奨します。** バージョン指定なしの `npx -y <pkg>` は**最初にキャッシュした版を使い続けます**（`-y` はインストール確認を省くだけで、更新確認はしません）。キャッシュを消すには `rm -rf ~/.npm/_npx`。
 

@@ -22,8 +22,10 @@ version; use `@latest` or pin the fixed version.
   authentication in front of it.
 - The tools are called by an LLM, whose arguments can be steered by the documents it reads.
   Since 0.36.0, values that decide locations and trust are not tool arguments:
-  - `file_path` is read only inside the folders set in `PDF_VERIFY_ALLOWED_DIRS` or `allowedDirs`
-    in `~/.config/pdf-agent-stack/config.json` (required).
+  - `file_path` is read only inside the input folders (`PDF_INPUT_DIRS` or `inputDirs`) and the
+    output folder (`PDF_OUTPUT_DIR` or `outputDir`), set in the environment or in
+    `~/.config/pdf-agent-stack/config.json` (at least one is required). A relative `file_path` is
+    looked up only in those folders.
   - Trust anchors and trusted OCSP responders come from `PDF_VERIFY_TRUST_ANCHORS` /
     `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` or `trustAnchors` / `trustedOcspResponders` in the same
     file.

@@ -1,7 +1,8 @@
 /**
  * 0.36.0: 場所と信頼に関わる値を、ツールの引数ではなく起動時の設定で決める。
  *
- * - file_path は許可フォルダー（PDF_VERIFY_ALLOWED_DIRS / config.json の allowedDirs）の中だけ
+ * - file_path は入力の置き場所と出力先（PDF_INPUT_DIRS・PDF_OUTPUT_DIR / config.json の
+ *   inputDirs・outputDir）の中だけ。相対パスはそれらを基準に解決する
  * - trust_anchors・trusted_ocsp_responders は引数から外し、環境変数と設定ファイルで渡す
  * - オンラインの失効確認は、公開でないアドレスに接続しない（例外は privateHosts）
  */
@@ -15,6 +16,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { RevocationMode, RevocationStatus, TrustStatus } from '../../src/constants.js';
 import { buildServer } from '../../src/server.js';
 import { isPublicAddress } from '../../src/services/destination-check.js';
+import { locationsStartupNote } from '../../src/services/locations.js';
 import { parsePdfBytes } from '../../src/services/pdf-parser.js';
 import { fetchRevocationData, setResolverForTesting } from '../../src/services/revocation-fetch.js';
 import { verifySignatures } from '../../src/services/verification-service.js';
@@ -29,7 +31,8 @@ import {
 const saved = { ...process.env };
 afterEach(() => {
   for (const k of [
-    'PDF_VERIFY_ALLOWED_DIRS',
+    'PDF_INPUT_DIRS',
+    'PDF_OUTPUT_DIR',
     'PDF_AGENT_STACK_CONFIG',
     'PDF_VERIFY_TRUST_ANCHORS',
     'PDF_VERIFY_TRUSTED_OCSP_RESPONDERS',
@@ -82,83 +85,130 @@ beforeAll(async () => {
   await writeFile(caPem, certificateToPem(ca));
 });
 
-describe('file_path は許可フォルダーの中だけ読む', () => {
-  it('SPEC-VERIFY-ALLOWED-DIRS-001 外のファイルを読まずに断る', async () => {
-    process.env.PDF_VERIFY_ALLOWED_DIRS = inside;
+describe('file_path は読んでよい場所（入力の置き場所と出力先）の中だけ読む', () => {
+  it('SPEC-VERIFY-LOCATIONS-001 外のファイルを読まずに断る', async () => {
+    process.env.PDF_INPUT_DIRS = inside;
     const client = await connect();
     const { isError, body } = await callJson(client, 'verify_integrity', { file_path: pdfOutside });
     expect(isError).toBe(true);
     expect(body.code).toBe('INVALID_ARGUMENT');
-    expect(body.detail).toMatchObject({ reason: 'OUTSIDE_ALLOWED_DIRS', argument: 'file_path' });
+    expect(body.detail).toMatchObject({ reason: 'OUTSIDE_LOCATIONS', argument: 'file_path' });
   });
 
-  it('SPEC-VERIFY-ALLOWED-DIRS-002 hint に環境変数の名前がある', async () => {
-    process.env.PDF_VERIFY_ALLOWED_DIRS = inside;
-    const client = await connect();
-    const { body } = await callJson(client, 'verify_integrity', { file_path: pdfOutside });
-    expect(body.hint).toContain('PDF_VERIFY_ALLOWED_DIRS');
-    expect(body.detail).toMatchObject({ path: pdfOutside, allowedDirs: [expect.any(String)] });
-  });
-
-  it('SPEC-VERIFY-ALLOWED-DIRS-001 外の存在しないパスも有無を明かさない', async () => {
-    process.env.PDF_VERIFY_ALLOWED_DIRS = inside;
+  it('SPEC-VERIFY-LOCATIONS-001 外の存在しないパスも有無を明かさない', async () => {
+    process.env.PDF_INPUT_DIRS = inside;
     const client = await connect();
     const { body } = await callJson(client, 'verify_signatures', {
       file_path: join(outside, 'no-such.pdf'),
     });
-    expect(body.detail?.reason).toBe('OUTSIDE_ALLOWED_DIRS');
+    expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
   });
 
-  it('SPEC-VERIFY-ALLOWED-DIRS-001 中のシンボリックリンクが外を指していれば断る', async () => {
-    process.env.PDF_VERIFY_ALLOWED_DIRS = inside;
+  it('SPEC-VERIFY-LOCATIONS-001 中のシンボリックリンクが外を指していれば断る', async () => {
+    process.env.PDF_INPUT_DIRS = inside;
     const link = join(inside, 'link.pdf');
     await symlink(pdfOutside, link).catch(() => {});
     const client = await connect();
     const { body, text } = await callJson(client, 'detect_pades_level', { file_path: link });
-    expect(body.detail?.reason).toBe('OUTSIDE_ALLOWED_DIRS');
+    expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
     expect(text).not.toContain('work-other');
   });
 
-  it('SPEC-VERIFY-ALLOWED-DIRS-001 中のファイルは今までどおり読む', async () => {
-    process.env.PDF_VERIFY_ALLOWED_DIRS = inside;
+  it('SPEC-VERIFY-LOCATIONS-001 中のファイルは今までどおり読む', async () => {
+    process.env.PDF_INPUT_DIRS = inside;
     const client = await connect();
     const { isError } = await callJson(client, 'verify_integrity', { file_path: pdfInside });
     expect(isError).toBe(false);
   });
 
-  it('SPEC-VERIFY-ALLOWED-DIRS-004 設定が無いとき instructions の先頭で知らせる', async () => {
-    delete process.env.PDF_VERIFY_ALLOWED_DIRS;
+  it('SPEC-VERIFY-LOCATIONS-001 出力先の中のファイルも読む', async () => {
+    delete process.env.PDF_INPUT_DIRS;
+    process.env.PDF_OUTPUT_DIR = outside;
+    const client = await connect();
+    const { isError } = await callJson(client, 'verify_integrity', { file_path: pdfOutside });
+    expect(isError).toBe(false);
+  });
+
+  it('SPEC-VERIFY-LOCATIONS-002 相対パスは入力の置き場所と出力先を基準に解決する', async () => {
+    process.env.PDF_INPUT_DIRS = inside;
+    const client = await connect();
+    const { isError, body } = await callJson(client, 'verify_integrity', {
+      file_path: 'signed.pdf',
+    });
+    expect(isError).toBe(false);
+    expect(body.file_path).toBe(pdfInside);
+  });
+
+  it('SPEC-VERIFY-LOCATIONS-002 2 か所で見つかる相対パスは候補を示して断る', async () => {
+    process.env.PDF_INPUT_DIRS = [inside, outside].join(delimiter);
+    const client = await connect();
+    const { body } = await callJson(client, 'verify_integrity', { file_path: 'signed.pdf' });
+    expect(body.code).toBe('INVALID_ARGUMENT');
+    expect(body.detail?.reason).toBe('AMBIGUOUS_PATH');
+    expect(body.detail?.candidates).toHaveLength(2);
+  });
+
+  it('SPEC-VERIFY-LOCATIONS-002 見つからない相対パスは DOC_NOT_FOUND', async () => {
+    process.env.PDF_INPUT_DIRS = inside;
+    const client = await connect();
+    const { body } = await callJson(client, 'verify_integrity', { file_path: 'none.pdf' });
+    expect(body.code).toBe('DOC_NOT_FOUND');
+    expect(body.detail?.reason).toBe('NOT_FOUND_IN_LOCATIONS');
+  });
+
+  it('SPEC-VERIFY-LOCATIONS-002 .. を含む相対パスは断る', async () => {
+    process.env.PDF_INPUT_DIRS = inside;
+    const client = await connect();
+    const { body } = await callJson(client, 'verify_integrity', {
+      file_path: '../work-other/signed.pdf',
+    });
+    expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
+  });
+
+  it('SPEC-VERIFY-LOCATIONS-003 断った本文に引数・パス・場所と環境変数の名前がある', async () => {
+    process.env.PDF_INPUT_DIRS = inside;
+    const client = await connect();
+    const { body } = await callJson(client, 'verify_integrity', { file_path: pdfOutside });
+    expect(body.hint).toContain('PDF_INPUT_DIRS');
+    expect(body.detail).toMatchObject({ path: pdfOutside, inputDirs: [expect.any(String)] });
+  });
+
+  it('SPEC-VERIFY-LOCATIONS-004 設定が無いとき instructions の先頭で知らせる', async () => {
+    delete process.env.PDF_INPUT_DIRS;
     process.env.PDF_AGENT_STACK_CONFIG = join(root, 'no-config.json');
     const client = await connect();
     expect(client.getInstructions()).toMatch(/^IMPORTANT — NOT CONFIGURED/);
   });
 
-  it('SPEC-VERIFY-ALLOWED-DIRS-003 設定が無ければ断る', async () => {
-    delete process.env.PDF_VERIFY_ALLOWED_DIRS;
+  it('SPEC-VERIFY-LOCATIONS-004 設定が無ければ断る', async () => {
+    delete process.env.PDF_INPUT_DIRS;
     process.env.PDF_AGENT_STACK_CONFIG = join(root, 'no-config.json');
     const client = await connect();
     const { body } = await callJson(client, 'validate_clauses', { file_path: pdfInside });
     expect(body.code).toBe('INVALID_ARGUMENT');
-    expect(body.detail).toMatchObject({ reason: 'ALLOWED_DIRS_NOT_SET', allowedDirs: [] });
+    expect(body.detail).toMatchObject({ reason: 'LOCATIONS_NOT_SET', inputDirs: [] });
   });
 
-  it('SPEC-VERIFY-ALLOWED-DIRS-004 設定があれば知らせる文は無い', async () => {
-    delete process.env.PDF_VERIFY_ALLOWED_DIRS;
-    const config = join(root, 'config-allowed.json');
-    await writeFile(config, JSON.stringify({ allowedDirs: [inside] }));
+  it('SPEC-VERIFY-LOCATIONS-004 設定ファイルの inputDirs を読み、知らせる文は無い', async () => {
+    delete process.env.PDF_INPUT_DIRS;
+    const config = join(root, 'config-inputs.json');
+    await writeFile(config, JSON.stringify({ inputDirs: [inside] }));
     process.env.PDF_AGENT_STACK_CONFIG = config;
     const client = await connect();
     expect(client.getInstructions()).not.toContain('NOT CONFIGURED');
+    const { isError } = await callJson(client, 'verify_integrity', { file_path: pdfInside });
+    expect(isError).toBe(false);
   });
 
-  it('SPEC-VERIFY-ALLOWED-DIRS-003 設定ファイルの allowedDirs を読む', async () => {
-    delete process.env.PDF_VERIFY_ALLOWED_DIRS;
-    const config = join(root, 'config-allowed.json');
+  it('SPEC-VERIFY-LOCATIONS-005 0.34.0 の allowedDirs は読み替えない', async () => {
+    delete process.env.PDF_INPUT_DIRS;
+    const config = join(root, 'config-legacy.json');
     await writeFile(config, JSON.stringify({ allowedDirs: [inside] }));
     process.env.PDF_AGENT_STACK_CONFIG = config;
     const client = await connect();
-    const { isError } = await callJson(client, 'verify_integrity', { file_path: pdfInside });
-    expect(isError).toBe(false);
+    const { body } = await callJson(client, 'verify_integrity', { file_path: pdfInside });
+    expect(body.detail?.reason).toBe('LOCATIONS_NOT_SET');
+    expect(locationsStartupNote()).toContain('no longer read');
   });
 });
 
@@ -178,8 +228,8 @@ describe('信頼の根拠は引数で渡せない', () => {
 
   it('SPEC-VERIFY-VERIFY-SIGNATURES-002 設定ファイルの trustAnchors を読む', async () => {
     const config = join(root, 'config-anchors.json');
-    await writeFile(config, JSON.stringify({ allowedDirs: [inside], trustAnchors: [caPem] }));
-    delete process.env.PDF_VERIFY_ALLOWED_DIRS;
+    await writeFile(config, JSON.stringify({ inputDirs: [inside], trustAnchors: [caPem] }));
+    delete process.env.PDF_INPUT_DIRS;
     delete process.env.PDF_VERIFY_TRUST_ANCHORS;
     process.env.PDF_AGENT_STACK_CONFIG = config;
     const client = await connect();

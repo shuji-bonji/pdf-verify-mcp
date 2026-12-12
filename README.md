@@ -95,13 +95,22 @@ ExternalRefXobjects, ExternalOPIdicts, NonEmbeddedFonts, DevDepGS_*.
 
 ## Readable folders and startup settings (required since 0.36.0)
 
-This server reads **only PDFs inside the folders you allow**. Since 0.36.0 this setting is **required**. When the real path of `file_path` (symbolic links resolved) is not inside one of the allowed folders, the call is refused with `INVALID_ARGUMENT` before the file is opened (its existence is not checked either). `detail` carries the argument name (`argument`), the path received (`path`) and the allowed folders (`allowedDirs`).
+This server reads **only PDFs inside the folders you set**. Since 0.36.0 this setting is **required**. The folders are set by purpose, and the same settings are shared by pdf-reader-mcp, pdf-verify-mcp and pdf-writer-mcp:
 
-Values that decide locations and trust are set by whoever starts the server, not by tool arguments: in environment variables, or in the config file `~/.config/pdf-agent-stack/config.json` (`$XDG_CONFIG_HOME/pdf-agent-stack/config.json`; `PDF_AGENT_STACK_CONFIG` points elsewhere). The environment variable wins when both are set. The config file is shared with pdf-reader-mcp and pdf-writer-mcp, so `allowedDirs` and `privateHosts` written once apply to all three. **Use the config file when the server is installed as a plugin** (plugin hosts do not pass environment variables to the server).
+- **Input folders** (`PDF_INPUT_DIRS` / `inputDirs`): where the PDFs you want to check are. The servers only read them.
+- **Output folder** (`PDF_OUTPUT_DIR` / `outputDir`): where pdf-writer-mcp writes its results. This server can read it too, so a PDF that pdf-writer-mcp just made can be verified by name.
+
+`file_path` may be absolute or relative:
+
+- **Absolute:** the real path (symbolic links resolved) must be inside one of the folders above. Otherwise the call is refused with `INVALID_ARGUMENT` (`detail.reason: "OUTSIDE_LOCATIONS"`) before the file is opened (its existence is not checked either).
+- **Relative** (for example `contracts/2026/signed.pdf`): it is looked up in each input folder and in the output folder. One match is read, and the response's `file_path` shows the absolute path that was read. Several matches are refused with `detail.reason: "AMBIGUOUS_PATH"` and the candidates in `detail.candidates`. No match returns `DOC_NOT_FOUND` (`detail.reason: "NOT_FOUND_IN_LOCATIONS"`). A relative path with `..` is refused.
+
+Values that decide locations and trust are set by whoever starts the server, not by tool arguments: in environment variables, or in the config file `~/.config/pdf-agent-stack/config.json` (`$XDG_CONFIG_HOME/pdf-agent-stack/config.json`; `PDF_AGENT_STACK_CONFIG` points elsewhere). The environment variable wins when both are set. Because the config file is shared, `inputDirs`, `outputDir` and `privateHosts` written once apply to all three servers. **Use the config file when the server is installed as a plugin** (plugin hosts do not pass environment variables to the server).
 
 | Setting | Environment variable | Config file key | Format |
 | --- | --- | --- | --- |
-| Readable folders (required) | `PDF_VERIFY_ALLOWED_DIRS` | `allowedDirs` | Absolute folder paths; the env var separates them with `:` (`;` on Windows) |
+| Input folders (read only) | `PDF_INPUT_DIRS` | `inputDirs` | Absolute folder paths; the env var separates them with `:` (`;` on Windows) |
+| Output folder | `PDF_OUTPUT_DIR` | `outputDir` | One absolute folder path |
 | Trust anchors | `PDF_VERIFY_TRUST_ANCHORS` | `trustAnchors` | Certificate files or folders of certificates (`*.pem` `*.crt` `*.cer` `*.der`); the env var separates them with `:` (`;` on Windows) |
 | Trusted OCSP responders | `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` | `trustedOcspResponders` | Same as above |
 | Private hosts that revocation checks may contact | `PDF_VERIFY_PRIVATE_HOSTS` | `privateHosts` | Host names or IP addresses; the env var is comma-separated |
@@ -109,13 +118,15 @@ Values that decide locations and trust are set by whoever starts the server, not
 
 ```json
 {
-  "allowedDirs": ["/Users/me/Documents/pdf-work"],
+  "inputDirs": ["/Users/me/Documents/pdf-in"],
+  "outputDir": "/Users/me/Documents/pdf-out",
   "trustAnchors": ["/Users/me/.config/pdf-agent-stack/anchors"],
   "privateHosts": ["ocsp.intra.example"]
 }
 ```
 
-- **When no readable folder is set:** the server starts, prints a prominent notice on stderr, puts `IMPORTANT — NOT CONFIGURED` at the top of `instructions`, and refuses every call (`detail.reason: "ALLOWED_DIRS_NOT_SET"`).
+- **When neither folder is set:** the server starts, prints a prominent notice on stderr, puts `IMPORTANT — NOT CONFIGURED` at the top of `instructions`, and refuses every call (`detail.reason: "LOCATIONS_NOT_SET"`).
+- **`allowedDirs` of pdf-writer-mcp 0.34.0 is no longer read.** Move its folders to `inputDirs` and `outputDir`. While it is still set, the server prints a warning on stderr.
 - The `trust_anchors` and `trusted_ocsp_responders` arguments of 0.35.1 and earlier are removed. Passing them is an argument error.
 - `check_revocation: "online"` does not connect to non-public addresses (loopback, private networks, link-local, cloud metadata and so on). The result for that endpoint becomes `unknown` and `detail` says why. List internal OCSP / CRL hosts in `privateHosts`.
 - Out of scope: swapping a symbolic link between the check and the read (an attacker who can run processes on the same machine).
@@ -235,13 +246,13 @@ Or add directly to your MCP config:
     "pdf-verify": {
       "command": "npx",
       "args": ["-y", "@shuji-bonji/pdf-verify-mcp@latest"],
-      "env": { "PDF_VERIFY_ALLOWED_DIRS": "/absolute/folder" }
+      "env": { "PDF_INPUT_DIRS": "/absolute/folder", "PDF_OUTPUT_DIR": "/absolute/output-folder" }
     }
   }
 }
 ```
 
-Set `PDF_VERIFY_ALLOWED_DIRS` (or `allowedDirs` in the config file) — since 0.36.0 every call is refused without it. See [Readable folders and startup settings](#readable-folders-and-startup-settings-required-since-0360).
+Set `PDF_INPUT_DIRS` and/or `PDF_OUTPUT_DIR` (or `inputDirs` / `outputDir` in the config file) — since 0.36.0 every call is refused without them. See [Readable folders and startup settings](#readable-folders-and-startup-settings-required-since-0360).
 
 > **Use `@latest` (or pin a version).** `npx -y <pkg>` without a version keeps running whatever it cached the first time — `-y` only skips the install prompt, it does not check for updates. To clear a stale cache: `rm -rf ~/.npm/_npx`.
 

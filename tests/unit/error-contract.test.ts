@@ -125,9 +125,23 @@ describe('SPEC-VERIFY-COMMON-ERRORS-002 同じ状況には family の共通語�
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-002 相対パスは INVALID_ARGUMENT', async () => {
-    const { body } = await callError('identify_conformance', { file_path: 'relative/file.pdf' });
+    const { body } = await callError('identify_conformance', { file_path: '../relative/file.pdf' });
     expect(body.code).toBe('INVALID_ARGUMENT');
-    expect(body.detail?.reason).toBe('RELATIVE_PATH');
+    expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
+  });
+
+  it('SPEC-VERIFY-COMMON-ERRORS-002 見つからない相対パスは DOC_NOT_FOUND', async () => {
+    const { body } = await callError('identify_conformance', { file_path: 'relative/file.pdf' });
+    expect(body.code).toBe('DOC_NOT_FOUND');
+    expect(body.detail?.reason).toBe('NOT_FOUND_IN_LOCATIONS');
+  });
+
+  it('SPEC-VERIFY-COMMON-ERRORS-002 読んでよい場所の外は INVALID_ARGUMENT', async () => {
+    const { body } = await callError('identify_conformance', {
+      file_path: '/no-such-root/file.pdf',
+    });
+    expect(body.code).toBe('INVALID_ARGUMENT');
+    expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-002 フォルダーは INVALID_ARGUMENT', async () => {
@@ -181,9 +195,15 @@ describe('SPEC-VERIFY-COMMON-ERRORS-004 7 ツールは同じパスの失敗に�
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-004 validate_clauses も相対パスは INVALID_ARGUMENT', async () => {
-    const { body } = await callError('validate_clauses', { file_path: 'relative/file.pdf' });
+    const { body } = await callError('validate_clauses', { file_path: '../relative/file.pdf' });
     expect(body.code).toBe('INVALID_ARGUMENT');
-    expect(body.detail?.reason).toBe('RELATIVE_PATH');
+    expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
+  });
+
+  it('SPEC-VERIFY-COMMON-ERRORS-004 validate_clauses も見つからない相対パスは DOC_NOT_FOUND', async () => {
+    const { body } = await callError('validate_clauses', { file_path: 'relative/file.pdf' });
+    expect(body.code).toBe('DOC_NOT_FOUND');
+    expect(body.detail?.reason).toBe('NOT_FOUND_IN_LOCATIONS');
   });
 
   for (const tool of TOOLS) {
@@ -198,7 +218,9 @@ describe('SPEC-VERIFY-COMMON-ERRORS-004 7 ツールは同じパスの失敗に�
 
 describe('SPEC-VERIFY-COMMON-ERRORS-005 retryable は code ごとに 1 つの値にする', () => {
   it('SPEC-VERIFY-COMMON-ERRORS-005 引数の誤りは再試行できる', async () => {
-    const { body } = await callError('identify_conformance', { file_path: 'relative/file.pdf' });
+    const { body } = await callError('identify_conformance', {
+      file_path: '/no-such-root/file.pdf',
+    });
     expect(body.retryable).toBe(true);
   });
 

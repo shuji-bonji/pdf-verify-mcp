@@ -16,7 +16,7 @@ import './utils/stdout-guard.js';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { PACKAGE_INFO, SERVER_NAME } from './config.js';
 import { buildServer } from './server.js';
-import { allowedDirsStartupNote } from './services/allowed-dirs.js';
+import { locationsStartupNote } from './services/locations.js';
 import { trustSettingsStartupNote } from './services/trust-store.js';
 
 async function main(): Promise<void> {
@@ -24,7 +24,7 @@ async function main(): Promise<void> {
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error(`${SERVER_NAME} v${PACKAGE_INFO.version} running via stdio`);
-  console.error(allowedDirsStartupNote());
+  console.error(locationsStartupNote());
   console.error(await trustSettingsStartupNote());
 }
 

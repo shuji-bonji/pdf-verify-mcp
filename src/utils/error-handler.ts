@@ -8,7 +8,7 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { MAX_FILE_SIZE } from '../constants.js';
-import { assertPathAllowed } from '../services/allowed-dirs.js';
+import { LocationError, type LocationReason, resolveReadPath } from '../services/locations.js';
 
 /**
  * このサーバが返す `code`。houki-hub family の共通語彙（上 6 つ）と、
@@ -33,8 +33,7 @@ export type InvalidArgumentReason =
   | 'RELATIVE_PATH'
   | 'NOT_A_FILE'
   | 'INVALID_FLAVOUR'
-  | 'OUTSIDE_ALLOWED_DIRS'
-  | 'ALLOWED_DIRS_NOT_SET';
+  | LocationReason;
 
 /**
  * 引数・フラグ・環境を変えれば同じ判定が成功しうるか（SPEC-VERIFY-COMMON-ERRORS-005）。
@@ -74,7 +73,7 @@ export class PdfVerifyError extends Error {
     public readonly hint?: string,
     public readonly reason?: InvalidArgumentReason,
     public readonly nextActions?: NextAction[],
-    /** `detail` に reason と並べて書く値（0.36.0 の許可フォルダーで使う） */
+    /** `detail` に reason と並べて書く値（0.36.0 の読める場所で使う） */
     public readonly detailExtra?: Record<string, unknown>,
   ) {
     super(message);
@@ -142,6 +141,14 @@ function toBody(
 
 /** Convert any thrown value into a structured error payload */
 export function handleStructuredError(error: unknown): StructuredError {
+  if (error instanceof LocationError) {
+    const { reason: _reason, ...rest } = error.detail;
+    return toBody(error.message, error.code, {
+      hint: error.hint,
+      reason: error.reason,
+      detailExtra: rest,
+    });
+  }
   if (error instanceof PdfVerifyError) {
     return toBody(error.message, error.code, {
       hint: error.hint,
@@ -197,8 +204,9 @@ export async function assertReadablePdf(filePath: string): Promise<void> {
       'Provide an absolute path such as /path/to/document.pdf',
     );
   }
-  // 許可フォルダーの外は、ファイルがあるかどうかも確かめずに断る（0.36.0）
-  assertPathAllowed('file_path', filePath);
+  // 読んでよい場所（PDF_INPUT_DIRS・PDF_OUTPUT_DIR）の外は、ファイルがあるかどうかも
+  // 確かめずに断る（0.36.0）。相対パスはツールの入口で絶対パスに直してある（tools/index.ts）
+  resolveReadPath('file_path', filePath);
   let info: Awaited<ReturnType<typeof stat>>;
   try {
     info = await stat(filePath);

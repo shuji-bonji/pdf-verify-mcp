@@ -2,6 +2,8 @@
  * Tool registration.
  */
 import type { McpServer } from '@modelcontextprotocol/server';
+import { resolveReadPath } from '../services/locations.js';
+import { handleStructuredError } from '../utils/error-handler.js';
 import { registerDetectPadesLevel } from './detect-pades-level.js';
 import { registerEvaluatePolicy } from './evaluate-policy.js';
 import { registerIdentifyConformance } from './identify-conformance.js';
@@ -10,7 +12,37 @@ import { registerValidateConformance } from './validate-conformance.js';
 import { registerVerifyIntegrity } from './verify-integrity.js';
 import { registerVerifySignatures } from './verify-signatures.js';
 
-export function registerAllTools(server: McpServer): void {
+/**
+ * ツールの入口で `file_path` を読んでよい場所の中の絶対パスに直す（0.36.0）。
+ *
+ * 相対パスは `PDF_INPUT_DIRS`・`PDF_OUTPUT_DIR` を基準に解決し、絶対パスは場所の中に
+ * あるかを確かめる。外なら、ツールの処理に入らずに誤りを返す。7 ツールすべてが
+ * ここを通るよう、registerTool を包む。
+ */
+function withLocations(server: McpServer): McpServer {
+  const register = server.registerTool.bind(server);
+  // biome-ignore lint/suspicious/noExplicitAny: registerTool の多重定義をまとめて包む
+  (server as any).registerTool = (name: string, config: unknown, handler: any) =>
+    // biome-ignore lint/suspicious/noExplicitAny: 同上
+    (register as any)(name, config, async (args: Record<string, unknown>, extra: unknown) => {
+      if (typeof args?.file_path === 'string') {
+        try {
+          args = { ...args, file_path: resolveReadPath('file_path', args.file_path) };
+        } catch (error) {
+          const body = handleStructuredError(error);
+          return {
+            content: [{ type: 'text' as const, text: JSON.stringify(body, null, 2) }],
+            isError: true,
+          };
+        }
+      }
+      return handler(args, extra);
+    });
+  return server;
+}
+
+export function registerAllTools(target: McpServer): void {
+  const server = withLocations(target);
   registerVerifySignatures(server);
   registerVerifyIntegrity(server);
   registerDetectPadesLevel(server);
