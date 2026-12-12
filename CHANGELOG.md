@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.36.1] - 2026-12-12
 
 Proposed version: 0.36.1 (the maintainer decides). Clearer refusal; nothing new is refused and
 nothing refused before is now allowed. Changed `SPEC-VERIFY-LOCATIONS-002`. OpenSpec change
