@@ -2,6 +2,95 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.36.0] - 2026-12-12
+
+Proposed version: 0.36.0 (the maintainer decides). **Breaking: the folders this server may read
+must now be set, and trust anchors / trusted OCSP responders are no longer tool arguments.** See
+*Migration* below first. OpenSpec change `local-settings` (new capability `allowed-dirs`,
+`SPEC-VERIFY-ALLOWED-DIRS-001`–`004`; `SPEC-VERIFY-VERIFY-SIGNATURES-002`–`004`).
+
+### Migration (do this before upgrading)
+
+1. Pick the folders whose PDFs the server should read.
+2. Either add them to the server's `env` in your MCP client configuration:
+
+   ```json
+   "env": { "PDF_VERIFY_ALLOWED_DIRS": "/absolute/path/to/pdf-work" }
+   ```
+
+   (separate folders with `:`, or `;` on Windows), **or**, if you installed the server as a plugin
+   (plugin hosts do not pass environment variables), write them to
+   `~/.config/pdf-agent-stack/config.json`. The file is shared with pdf-reader-mcp and
+   pdf-writer-mcp; if you already wrote `allowedDirs` for pdf-writer-mcp 0.34.0, nothing more is
+   needed for this step.
+
+   ```json
+   {
+     "allowedDirs": ["/absolute/path/to/pdf-work"],
+     "trustAnchors": ["/absolute/path/to/anchors"],
+     "trustedOcspResponders": ["/absolute/path/to/responder.pem"],
+     "privateHosts": ["ocsp.intra.example"]
+   }
+   ```
+
+3. If you passed `trust_anchors` or `trusted_ocsp_responders` in tool calls, move those paths to
+   `PDF_VERIFY_TRUST_ANCHORS` / `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` or to `trustAnchors` /
+   `trustedOcspResponders` in the config file. A single folder in `PDF_VERIFY_TRUST_ANCHORS` works
+   as before.
+4. If `check_revocation: "online"` must reach an OCSP responder or CRL distribution point on your
+   own network, list its host in `PDF_VERIFY_PRIVATE_HOSTS` (comma-separated) or `privateHosts`.
+5. Restart the client. The server's stderr names the folders and how many trust anchors it loaded;
+   without a folder setting it prints a banner and `initialize` returns instructions that start
+   with `IMPORTANT — NOT CONFIGURED`.
+
+### Security
+
+- **A trust decision could be changed by a tool argument.** Up to 0.35.1, `verify_signatures` and
+  `evaluate_policy` accepted `trust_anchors` and `trusted_ocsp_responders`. An LLM steered by a
+  document could pass the path of an attacker's CA certificate and have the attacker's signature
+  reported as `trusted` (and `evaluate_policy` return `trust_and_use`), or have an attacker's OCSP
+  responder accepted. Both arguments are removed; the values are read from the environment or the
+  config file only.
+- **Online revocation checks connected to any address written in the PDF.** With
+  `check_revocation: "online"`, the OCSP, CRL and caIssuers URLs come from certificates embedded in
+  the PDF, so whoever made the PDF chose them. Up to 0.35.1 they were fetched with no check and
+  redirects were followed, so a crafted PDF could make the server send GET and POST requests to
+  loopback, private networks or cloud metadata addresses, and responses were read without a size
+  limit. Now every resolved address (and every redirect target) is checked against the IANA
+  special-purpose registries at connection time, using the same table as pdf-reader-mcp 0.34.0's
+  `read_url`; non-public destinations are not contacted and that source reports `unknown` with
+  `not a public address` in `detail`. Responses are read up to `PDF_VERIFY_MAX_REVOCATION_BYTES`
+  (default 32 MiB).
+- **`file_path` accepted any path.** The 7 tools now read only inside the allowed folders. The
+  real path (symbolic links resolved) must be an allowed folder or inside one; a sibling folder that
+  only shares a name prefix is outside. Outside paths are refused before the file is opened or its
+  existence checked, so the response no longer tells whether a file exists there.
+
+### Added
+
+- `PDF_VERIFY_ALLOWED_DIRS` / `allowedDirs` (required), `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` /
+  `trustedOcspResponders`, `trustAnchors`, `PDF_VERIFY_PRIVATE_HOSTS` / `privateHosts`,
+  `PDF_VERIFY_MAX_REVOCATION_BYTES`. The config file is
+  `$XDG_CONFIG_HOME/pdf-agent-stack/config.json` (`~/.config` by default;
+  `PDF_AGENT_STACK_CONFIG` points elsewhere); the environment variable wins; the file is read on
+  every call.
+- Refusals are `INVALID_ARGUMENT` with `detail.reason` `OUTSIDE_ALLOWED_DIRS` (or
+  `ALLOWED_DIRS_NOT_SET`, with `detail.configPath`), `detail.argument` (`file_path`),
+  `detail.path` as given and `detail.allowedDirs`.
+- Startup notes on stderr (allowed folders, loaded trust anchors and responders) and an
+  `IMPORTANT — NOT CONFIGURED` notice at the top of the `initialize` instructions.
+- `SECURITY.md`. Dependency `undici` 7.30.5.
+
+### Changed
+
+- `engines.node` is `>=20.18.1` (was `>=20`), the minimum `undici` 7 supports.
+- `PDF_VERIFY_TRUST_ANCHORS` accepts several folders and files separated by the OS path delimiter.
+
+### Removed
+
+- The `trust_anchors` and `trusted_ocsp_responders` arguments of `verify_signatures` and
+  `evaluate_policy`.
+
 ## [0.35.1] - 2026-12-05
 
 Proposed version: 0.35.1 (the maintainer decides). Dependency update only:

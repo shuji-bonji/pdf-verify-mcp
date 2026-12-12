@@ -217,9 +217,12 @@ describe('trust.chainRevocation', () => {
     const address = server.address();
     if (typeof address === 'string' || !address) throw new Error('no server address');
     baseUrl = `http://127.0.0.1:${address.port}`;
+    // 0.36.0: 失効確認は公開でないアドレスに接続しない。テストのサーバーだけ許可する
+    process.env.PDF_VERIFY_PRIVATE_HOSTS = '127.0.0.1';
   });
   afterAll(() => {
     server?.close();
+    delete process.env.PDF_VERIFY_PRIVATE_HOSTS;
   });
 
   it('reports each intermediate CA, from embedded data', async () => {

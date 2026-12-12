@@ -57,7 +57,7 @@ import {
   tagCrls,
   tagOcsps,
 } from './revocation.js';
-import { loadCertificateFiles, loadTrustAnchors } from './trust-store.js';
+import { loadTrustAnchors, loadTrustedOcspResponders } from './trust-store.js';
 
 function bytesAfterRange(fileSize: number, byteRange: number[] | null): number | null {
   if (byteRange?.length !== 4) return null;
@@ -183,7 +183,7 @@ export async function verifySignatures(
   const revocationMode = options.revocationMode ?? RevocationMode.EMBEDDED;
   const trustStore = await loadTrustAnchors(options.trustAnchorPaths ?? []);
   const anchorsGiven = trustStore.certificates.length > 0;
-  const responderStore = await loadCertificateFiles(options.trustedOcspResponderPaths ?? []);
+  const responderStore = await loadTrustedOcspResponders(options.trustedOcspResponderPaths ?? []);
   const freshnessSeconds = options.revocationFreshnessSeconds;
   const online = revocationMode === RevocationMode.ONLINE;
   /** Revocation policy for a given set of embedded data (null = do not check) */

@@ -50,12 +50,6 @@ const EvaluatePolicySchema = z
       .describe(
         'Judgment profile: "general" (default thresholds), "contract" (signature required, identity-focused), "financial" (long-term preservation checks), "legal", "medical" (most conservative; caution escalates to review), "government" (long-term checks, unsigned tolerated).',
       ),
-    trust_anchors: z
-      .array(z.string())
-      .optional()
-      .describe(
-        'Absolute paths to trust anchor certificates (PEM or DER). Merged with the PDF_VERIFY_TRUST_ANCHORS environment variable. Without anchors, valid signatures are capped at use_with_caution (identity not evaluated).',
-      ),
     check_revocation: z
       .enum(RevocationMode)
       .default(RevocationMode.EMBEDDED)
@@ -76,10 +70,8 @@ type EvaluatePolicyInput = {
   file_path: string;
   response_format: ResponseFormat;
   profile: PolicyProfileId;
-  trust_anchors?: string[];
   check_revocation: RevocationMode;
   revocation_freshness: number;
-  trusted_ocsp_responders?: string[];
   password?: string;
 };
 
@@ -96,11 +88,11 @@ Args:
   - file_path (string): Absolute path to a local PDF file
   - response_format ('markdown' | 'json'): Output format (default: 'markdown')
   - profile ('general' | 'contract' | 'financial' | 'legal' | 'medical' | 'government'): Judgment profile (default: 'general')
-  - trust_anchors (string[], optional): Trust anchor certificate paths. Without them, signer identity stays not_evaluated and the verdict is capped at use_with_caution
   - check_revocation ('none' | 'embedded' | 'online'): Revocation mode (default: 'embedded')
   - revocation_freshness (integer seconds, default 86400): How long before the validation time a CRL / OCSP response may have been issued and still count as "good"
-  - trusted_ocsp_responders (string[], optional): Certificates of locally trusted OCSP responders (RFC 6960 §4.2.2.2)
   - password (string, optional): Password for an encrypted PDF
+
+Trust anchors and trusted OCSP responders are not tool arguments (removed in 0.36.0): the user sets them when starting the server, in PDF_VERIFY_TRUST_ANCHORS / PDF_VERIFY_TRUSTED_OCSP_RESPONDERS or "trustAnchors" / "trustedOcspResponders" in ~/.config/pdf-agent-stack/config.json. Online revocation checks connect only to public addresses unless the host is listed in PDF_VERIFY_PRIVATE_HOSTS (or "privateHosts" in the config file).
 
 Returns:
   Every report begins with file_path (the path as received, so answers to side-by-side calls can be matched to their inputs; markdown shows it as "File:" under the heading), then a "scope" object - how far the reading got, not a verdict: whether the cross-reference chain could be walked to the end (chainStop), whether this tool had to rebuild the cross-reference table itself (reconstructed - when true, the table is this tool's reconstruction and not the one the file carries), how many objects and sections were read, and whether an encrypted document could be opened. Read it before the verdict: "no violations" over a rebuilt table is not the same statement as "no violations" over the file's own table.
@@ -117,7 +109,7 @@ Returns:
 
 Examples:
   - Gate incoming invoices before filing them (profile: financial)
-  - Decide whether a countersigned contract can be relied on (profile: contract, with the counterparty CA as trust anchor)
+  - Decide whether a countersigned contract can be relied on (profile: contract, with the counterparty CA configured as a trust anchor)
   - Batch-audit a folder of received PDFs with a reproducible, model-independent verdict`,
       inputSchema: EvaluatePolicySchema,
       annotations: {
@@ -134,10 +126,8 @@ Examples:
         const profile = POLICY_PROFILES[params.profile];
 
         const signatures = await verifySignatures(parsed, {
-          trustAnchorPaths: params.trust_anchors,
           revocationMode: params.check_revocation,
           revocationFreshnessSeconds: params.revocation_freshness,
-          trustedOcspResponderPaths: params.trusted_ocsp_responders,
         });
         const integrity = await analyzeIntegrity(parsed);
         const pades = await detectPadesLevels(parsed);

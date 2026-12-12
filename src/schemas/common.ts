@@ -25,6 +25,7 @@ export const PdfToolInputShape = {
 
 /**
  * 失効確認の細かな指定（v0.28.0, #16）。verify_signatures と evaluate_policy が共有する。
+ * 0.36.0 で trusted_ocsp_responders を外した（信頼の根拠は起動時の設定で決める。trust-store.ts）。
  */
 export const RevocationOptionShape = {
   revocation_freshness: z
@@ -34,12 +35,6 @@ export const RevocationOptionShape = {
     .default(DEFAULT_REVOCATION_FRESHNESS_SECONDS)
     .describe(
       'Seconds before the validation time that a CRL / OCSP response may have been issued (thisUpdate) and still support "good". Default 86400 (24 h); 0 accepts only data issued at or after the validation time. Older data gives "unknown".',
-    ),
-  trusted_ocsp_responders: z
-    .array(z.string())
-    .optional()
-    .describe(
-      'Absolute paths to certificates (PEM or DER) of locally trusted OCSP responders (RFC 6960 §4.2.2.2). A response signed by one of them is accepted even when the responder is not the issuing CA or its delegate.',
     ),
 };
 

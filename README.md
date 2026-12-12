@@ -93,11 +93,40 @@ The inventory is an observation, not a verdict: `null` (could not be taken) is r
 Table 264 that are not counted: AlternateImages, ExternalStreams, TrueTypeFonts,
 ExternalRefXobjects, ExternalOPIdicts, NonEmbeddedFonts, DevDepGS_*.
 
+## Readable folders and startup settings (required since 0.36.0)
+
+This server reads **only PDFs inside the folders you allow**. Since 0.36.0 this setting is **required**. When the real path of `file_path` (symbolic links resolved) is not inside one of the allowed folders, the call is refused with `INVALID_ARGUMENT` before the file is opened (its existence is not checked either). `detail` carries the argument name (`argument`), the path received (`path`) and the allowed folders (`allowedDirs`).
+
+Values that decide locations and trust are set by whoever starts the server, not by tool arguments: in environment variables, or in the config file `~/.config/pdf-agent-stack/config.json` (`$XDG_CONFIG_HOME/pdf-agent-stack/config.json`; `PDF_AGENT_STACK_CONFIG` points elsewhere). The environment variable wins when both are set. The config file is shared with pdf-reader-mcp and pdf-writer-mcp, so `allowedDirs` and `privateHosts` written once apply to all three. **Use the config file when the server is installed as a plugin** (plugin hosts do not pass environment variables to the server).
+
+| Setting | Environment variable | Config file key | Format |
+| --- | --- | --- | --- |
+| Readable folders (required) | `PDF_VERIFY_ALLOWED_DIRS` | `allowedDirs` | Absolute folder paths; the env var separates them with `:` (`;` on Windows) |
+| Trust anchors | `PDF_VERIFY_TRUST_ANCHORS` | `trustAnchors` | Certificate files or folders of certificates (`*.pem` `*.crt` `*.cer` `*.der`); the env var separates them with `:` (`;` on Windows) |
+| Trusted OCSP responders | `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` | `trustedOcspResponders` | Same as above |
+| Private hosts that revocation checks may contact | `PDF_VERIFY_PRIVATE_HOSTS` | `privateHosts` | Host names or IP addresses; the env var is comma-separated |
+| Maximum revocation response size | `PDF_VERIFY_MAX_REVOCATION_BYTES` | — | Bytes (default 33554432 = 32 MiB) |
+
+```json
+{
+  "allowedDirs": ["/Users/me/Documents/pdf-work"],
+  "trustAnchors": ["/Users/me/.config/pdf-agent-stack/anchors"],
+  "privateHosts": ["ocsp.intra.example"]
+}
+```
+
+- **When no readable folder is set:** the server starts, prints a prominent notice on stderr, puts `IMPORTANT — NOT CONFIGURED` at the top of `instructions`, and refuses every call (`detail.reason: "ALLOWED_DIRS_NOT_SET"`).
+- The `trust_anchors` and `trusted_ocsp_responders` arguments of 0.35.1 and earlier are removed. Passing them is an argument error.
+- `check_revocation: "online"` does not connect to non-public addresses (loopback, private networks, link-local, cloud metadata and so on). The result for that endpoint becomes `unknown` and `detail` says why. List internal OCSP / CRL hosts in `privateHosts`.
+- Out of scope: swapping a symbolic link between the check and the read (an attacker who can run processes on the same machine).
+
+Why: tools are called by an LLM, and instructions inside a document it reads can steer the arguments. Up to 0.35.1, a certificate passed as an argument became a trust anchor, so an attacker's signature could be reported as trusted; URLs written in the PDF's certificates were contacted without any check; and `file_path` accepted any path.
+
 ## Trust & revocation (v0.2)
 
-Pass `trust_anchors` (PEM/DER file paths) or set the `PDF_VERIFY_TRUST_ANCHORS` env var (a directory of certificates) to evaluate the signer's chain: results are `trusted` / `untrusted` / `not_evaluated` with the certificate path. The validation time is a verified signature timestamp, else the earliest document timestamp covering the signature, else the current time (v0.27.0); the CMS `signingTime` attribute is written by the signer and is not used. The chosen time is reported as `validationTime`.
+Configure trust anchors (`PDF_VERIFY_TRUST_ANCHORS` or `trustAnchors` in the config file; see the section above) to evaluate the signer's chain: results are `trusted` / `untrusted` / `not_evaluated` with the certificate path. The validation time is a verified signature timestamp, else the earliest document timestamp covering the signature, else the current time (v0.27.0); the CMS `signingTime` attribute is written by the signer and is not used. The chosen time is reported as `validationTime`.
 
-`check_revocation` controls revocation checking: `embedded` (default — OCSP/CRL data in the DSS, CMS `SignedData.crls`, or the CMS signed attribute `adbe-revocationInfoArchival`; reported as `revocation.origin`), `online` (additionally query OCSP responders and CRL distribution points over HTTP), or `none` (`revocation.status: not_checked`). CRLs and OCSP responses whose signatures cannot be verified, whose `nextUpdate` is before the validation time, or whose `thisUpdate` is more than `revocation_freshness` seconds (default 86400) before it give `unknown` (v0.28.0). Pass `trusted_ocsp_responders` to trust an OCSP responder issued by another CA. Each intermediate CA's result is reported in `trust.chainRevocation`. A revoked signer certificate gives `revoked_after_validation_time` (verdict unchanged) when a timestamp proves the signature predates the revocation; otherwise `revoked` with verdict `indeterminate`. In online mode, missing issuer certificates are fetched via AIA caIssuers to complete the chain (v0.4). When anchors are provided, TSA certificate chains of RFC 3161 timestamps are evaluated too (`tsaTrust`).
+`check_revocation` controls revocation checking: `embedded` (default — OCSP/CRL data in the DSS, CMS `SignedData.crls`, or the CMS signed attribute `adbe-revocationInfoArchival`; reported as `revocation.origin`), `online` (additionally query OCSP responders and CRL distribution points over HTTP), or `none` (`revocation.status: not_checked`). CRLs and OCSP responses whose signatures cannot be verified, whose `nextUpdate` is before the validation time, or whose `thisUpdate` is more than `revocation_freshness` seconds (default 86400) before it give `unknown` (v0.28.0). To trust an OCSP responder issued by another CA, list its certificate in `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` or `trustedOcspResponders` in the config file. Each intermediate CA's result is reported in `trust.chainRevocation`. A revoked signer certificate gives `revoked_after_validation_time` (verdict unchanged) when a timestamp proves the signature predates the revocation; otherwise `revoked` with verdict `indeterminate`. In online mode, missing issuer certificates are fetched via AIA caIssuers to complete the chain (v0.4). When anchors are provided, TSA certificate chains of RFC 3161 timestamps are evaluated too (`tsaTrust`).
 
 | Step | What is checked | Network |
 | --- | --- | --- |
@@ -205,11 +234,14 @@ Or add directly to your MCP config:
   "mcpServers": {
     "pdf-verify": {
       "command": "npx",
-      "args": ["-y", "@shuji-bonji/pdf-verify-mcp@latest"]
+      "args": ["-y", "@shuji-bonji/pdf-verify-mcp@latest"],
+      "env": { "PDF_VERIFY_ALLOWED_DIRS": "/absolute/folder" }
     }
   }
 }
 ```
+
+Set `PDF_VERIFY_ALLOWED_DIRS` (or `allowedDirs` in the config file) — since 0.36.0 every call is refused without it. See [Readable folders and startup settings](#readable-folders-and-startup-settings-required-since-0360).
 
 > **Use `@latest` (or pin a version).** `npx -y <pkg>` without a version keeps running whatever it cached the first time — `-y` only skips the install prompt, it does not check for updates. To clear a stale cache: `rm -rf ~/.npm/_npx`.
 

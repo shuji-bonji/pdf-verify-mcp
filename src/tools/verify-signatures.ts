@@ -15,12 +15,6 @@ import { formatSignatureReports, renderBody } from '../utils/formatter.js';
 const VerifySignaturesSchema = z
   .object({
     ...PdfToolInputShape,
-    trust_anchors: z
-      .array(z.string())
-      .optional()
-      .describe(
-        'Absolute paths to trust anchor certificates (PEM or DER). Merged with the PDF_VERIFY_TRUST_ANCHORS environment variable (a directory of *.pem/*.crt/*.cer/*.der files). When omitted and the env var is unset, trust is reported as not_evaluated.',
-      ),
     check_revocation: z
       .enum(RevocationMode)
       .default(RevocationMode.EMBEDDED)
@@ -40,10 +34,8 @@ const VerifySignaturesSchema = z
 type VerifySignaturesInput = {
   file_path: string;
   response_format: ResponseFormat;
-  trust_anchors?: string[];
   check_revocation: RevocationMode;
   revocation_freshness: number;
-  trusted_ocsp_responders?: string[];
   password?: string;
 };
 
@@ -59,11 +51,11 @@ For each signature this tool: recomputes the ByteRange digest and compares it wi
 Args:
   - file_path (string): Absolute path to a local PDF file
   - response_format ('markdown' | 'json'): Output format (default: 'markdown')
-  - trust_anchors (string[], optional): Paths to trust anchor certificates (PEM/DER). Also reads the PDF_VERIFY_TRUST_ANCHORS env var (directory).
   - check_revocation ('none' | 'embedded' | 'online'): Revocation mode (default: 'embedded'; 'online' queries OCSP/CRL endpoints over HTTP)
   - revocation_freshness (integer seconds, default 86400): How long before the validation time a CRL / OCSP response may have been issued and still count as "good"
-  - trusted_ocsp_responders (string[], optional): Certificates of locally trusted OCSP responders (RFC 6960 §4.2.2.2)
   - password (string, optional): Password for an encrypted PDF (permission-encrypted PDFs are decrypted automatically with the empty user password)
+
+Trust anchors and trusted OCSP responders are not tool arguments (removed in 0.36.0): the user sets them when starting the server, in PDF_VERIFY_TRUST_ANCHORS / PDF_VERIFY_TRUSTED_OCSP_RESPONDERS or "trustAnchors" / "trustedOcspResponders" in ~/.config/pdf-agent-stack/config.json. Online revocation checks connect only to public addresses unless the host is listed in PDF_VERIFY_PRIVATE_HOSTS (or "privateHosts" in the config file).
 
 Returns:
   An object of the form { scope, signatures: [...] }. The top level changed from an array to an object in v0.21.0 - read .signatures for the list. signatures is null - not [] - when the document is encrypted and the key could not be derived (supply password); note then says why. [] means the fields were looked for and none is signed (v0.35.0).
@@ -76,13 +68,13 @@ Returns:
 
   Validation time: a verified timestamp (the signature's own, else the earliest document timestamp covering it) or, without one, the current time. The CMS signingTime attribute is written by the signer and is never used. A revoked signer certificate makes the verdict 'indeterminate' unless a timestamp proves the signature predates the revocation (then the status is 'revoked_after_validation_time' and the verdict is unchanged). CRLs and OCSP responses whose signatures cannot be verified, that expired before the validation time, or that were issued more than revocation_freshness seconds before it give 'unknown'.
 
-Note: without trust_anchors (or the env var), trust is reported as not_evaluated — a 'valid' verdict then means cryptographic integrity, not signer identity assurance.
+Note: without trust anchors configured by the user, trust is reported as not_evaluated — a 'valid' verdict then means cryptographic integrity, not signer identity assurance.
 
 Complements pdf-reader-mcp's inspect_signatures, which inspects structure only.
 
 Examples:
   - Verify a signed contract has not been altered since signing
-  - Validate a signature against your organization's CA (trust_anchors)
+  - Validate a signature against your organization's CA (configured in PDF_VERIFY_TRUST_ANCHORS)
   - Check whether the signer certificate has been revoked (check_revocation: "online")`,
       inputSchema: VerifySignaturesSchema,
       annotations: {
@@ -102,10 +94,8 @@ Examples:
         // cut is reported next to the list so the JSON stays whole and honest.
         const fieldCount = parsed.signatures.length;
         const signatures = await verifySignatures(parsed, {
-          trustAnchorPaths: params.trust_anchors,
           revocationMode: params.check_revocation,
           revocationFreshnessSeconds: params.revocation_freshness,
-          trustedOcspResponderPaths: params.trusted_ocsp_responders,
           maxSignatures: MAX_SIGNATURES,
         });
         // SPEC-VERIFY-VERIFY-SIGNATURES-001 (#31): without a key no field was

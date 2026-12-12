@@ -8,6 +8,7 @@
  */
 import { McpServer } from '@modelcontextprotocol/server';
 import { PACKAGE_INFO, SERVER_NAME } from './config.js';
+import { allowedDirsNotice } from './services/allowed-dirs.js';
 import { registerAllTools } from './tools/index.js';
 
 /**
@@ -46,8 +47,10 @@ QuadPoints winding is the standing example). Report the context with the failure
 turns a true statement into a misleading one.
 
 Three more limits that get forgotten:
-  - Trust. A "valid" verdict without trust_anchors means the cryptography checks out, NOT that
+  - Trust. A "valid" verdict without trust anchors means the cryptography checks out, NOT that
     the signer is who they claim. trust: not_evaluated is reported for exactly this reason.
+    Trust anchors are set by the user when starting the server (PDF_VERIFY_TRUST_ANCHORS or
+    "trustAnchors" in the config file), never by a tool argument.
   - Revocation. If it could not be checked, "not revoked" cannot be claimed either.
   - Non-execution. validate_conformance falls back to a native subset when veraPDF is absent or
     unusable, and says so in authoritativeValidation.performed = false with the reason. A subset
@@ -74,7 +77,7 @@ export function buildServer(): McpServer {
       name: SERVER_NAME,
       version: PACKAGE_INFO.version,
     },
-    { instructions: INSTRUCTIONS },
+    { instructions: allowedDirsNotice() + INSTRUCTIONS },
   );
 
   registerAllTools(server);

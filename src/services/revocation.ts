@@ -15,7 +15,6 @@ import {
   ASN1_LARGE_STRUCTURE_LIMITS,
   DEFAULT_REVOCATION_FRESHNESS_SECONDS,
   OID,
-  REVOCATION_FETCH_TIMEOUT,
   REVOCATION_SIGNER_CHECK_DEPTH,
   RevocationStatus,
   TrustStatus,
@@ -29,6 +28,11 @@ import type {
 } from '../types.js';
 import { logger } from '../utils/logger.js';
 import { canonicalName, formatRdn } from '../utils/rdn.js';
+import {
+  DestinationNotPublicError,
+  fetchRevocationData,
+  ResponseTooLargeError,
+} from './revocation-fetch.js';
 
 const CONTEXT = 'revocation';
 
@@ -119,7 +123,8 @@ export async function evaluateTrust(input: ChainEvaluationInput): Promise<TrustR
   if (input.trustAnchors.length === 0) {
     return {
       status: TrustStatus.NOT_EVALUATED,
-      detail: 'No trust anchors provided (trust_anchors parameter or PDF_VERIFY_TRUST_ANCHORS).',
+      detail:
+        'No trust anchors configured (PDF_VERIFY_TRUST_ANCHORS or "trustAnchors" in the config file).',
       certificatePath: null,
       chainRevocation: null,
     };
@@ -231,8 +236,12 @@ export function extractCrlUrls(cert: pkijs.Certificate): string[] {
   return urls.filter((u) => u.startsWith('http'));
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
-  return fetch(url, { ...init, signal: AbortSignal.timeout(REVOCATION_FETCH_TIMEOUT) });
+/** 接続しなかった理由を detail に書くための文（0.36.0） */
+function notContactedDetail(kind: string, url: string, error: unknown): string | null {
+  if (error instanceof DestinationNotPublicError || error instanceof ResponseTooLargeError) {
+    return `${kind} ${url}: ${error.message}`;
+  }
+  return null;
 }
 
 /** Extract caIssuers URLs from the AIA extension (v0.4) */
@@ -301,10 +310,9 @@ export async function fetchMissingIssuers(
     let found: pkijs.Certificate | null = null;
     for (const url of urls) {
       try {
-        const response = await fetchWithTimeout(url, { method: 'GET' });
+        const response = await fetchRevocationData(url, { method: 'GET' });
         if (!response.ok) continue;
-        const der = new Uint8Array(await response.arrayBuffer());
-        const certs = parseCaIssuersPayload(der);
+        const certs = parseCaIssuersPayload(response.body);
         const issuer = certs.find((c) => canonicalName(c.subject) === issuerOfCurrent);
         if (issuer) {
           found = issuer;
@@ -682,10 +690,10 @@ async function fetchOcspStatus(
     const request = new pkijs.OCSPRequest();
     await request.createForCertificate(cert, { hashAlgorithm: 'SHA-1', issuerCertificate: issuer });
     const body = request.toSchema(true).toBER(false);
-    const response = await fetchWithTimeout(url, {
+    const response = await fetchRevocationData(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/ocsp-request' },
-      body: Buffer.from(body),
+      body: new Uint8Array(body),
     });
     if (!response.ok) {
       return {
@@ -694,8 +702,7 @@ async function fetchOcspStatus(
         detail: `OCSP HTTP ${response.status}`,
       };
     }
-    const der = new Uint8Array(await response.arrayBuffer());
-    const [basic] = parseOcspResponses([der]);
+    const [basic] = parseOcspResponses([response.body]);
     if (!basic) {
       return {
         status: RevocationStatus.UNKNOWN,
@@ -711,6 +718,8 @@ async function fetchOcspStatus(
       }
     );
   } catch (error) {
+    const detail = notContactedDetail('OCSP responder', url, error);
+    if (detail) return { status: RevocationStatus.UNKNOWN, revocationTime: null, detail };
     logger.debug(CONTEXT, `OCSP fetch failed: ${error instanceof Error ? error.message : error}`);
     return null;
   }
@@ -724,10 +733,9 @@ async function fetchCrlStatus(
   ctx: FindingContext,
 ): Promise<StatusFinding | null> {
   try {
-    const response = await fetchWithTimeout(url, { method: 'GET' });
+    const response = await fetchRevocationData(url, { method: 'GET' });
     if (!response.ok) return null;
-    const der = new Uint8Array(await response.arrayBuffer());
-    const crl = parseCrls([der])[0];
+    const crl = parseCrls([response.body])[0];
     if (!crl) return null;
     // A fetched CRL from an untrusted (usually http) endpoint must match the
     // certificate's issuer, otherwise an on-path attacker could serve a forged
@@ -735,6 +743,8 @@ async function fetchCrlStatus(
     if (canonicalName(cert.issuer) !== canonicalName(crl.issuer)) return null;
     return await crlFinding(crl, cert, issuer, ctx, `CRL from ${url}`);
   } catch (error) {
+    const detail = notContactedDetail('CRL', url, error);
+    if (detail) return { status: RevocationStatus.UNKNOWN, revocationTime: null, detail };
     logger.debug(CONTEXT, `CRL fetch failed: ${error instanceof Error ? error.message : error}`);
     return null;
   }

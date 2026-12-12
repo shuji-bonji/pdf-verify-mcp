@@ -113,8 +113,26 @@ export const X509_OID = {
 /** Maximum chain depth when fetching issuer certificates via AIA */
 export const AIA_MAX_CHAIN_DEPTH = 5;
 
-/** Environment variable: directory containing default trust anchor certificates */
+/**
+ * Environment variable: trust anchor certificates (folders or files, separated by the OS path
+ * delimiter). Config file key: `trustAnchors`.
+ */
 export const TRUST_ANCHORS_ENV = 'PDF_VERIFY_TRUST_ANCHORS';
+
+/**
+ * Environment variable: certificates of locally trusted OCSP responders (folders or files,
+ * separated by the OS path delimiter). Config file key: `trustedOcspResponders` (0.36.0).
+ */
+export const TRUSTED_OCSP_RESPONDERS_ENV = 'PDF_VERIFY_TRUSTED_OCSP_RESPONDERS';
+
+/** Environment variable: hosts that online revocation checks may contact even when they resolve to a non-public address (comma-separated). Config file key: `privateHosts` (0.36.0). */
+export const PRIVATE_HOSTS_ENV = 'PDF_VERIFY_PRIVATE_HOSTS';
+
+/** Environment variable: maximum bytes read from one online OCSP / CRL / caIssuers response (0.36.0) */
+export const MAX_REVOCATION_BYTES_ENV = 'PDF_VERIFY_MAX_REVOCATION_BYTES';
+
+/** Default maximum bytes read from one online OCSP / CRL / caIssuers response (32 MiB) */
+export const DEFAULT_MAX_REVOCATION_BYTES = 32 * 1024 * 1024;
 
 /** Environment variable: path to the veraPDF executable */
 export const VERAPDF_ENV = 'PDF_VERIFY_VERAPDF';

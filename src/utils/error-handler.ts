@@ -8,6 +8,7 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { MAX_FILE_SIZE } from '../constants.js';
+import { assertPathAllowed } from '../services/allowed-dirs.js';
 
 /**
  * このサーバが返す `code`。houki-hub family の共通語彙（上 6 つ）と、
@@ -31,7 +32,9 @@ export type InvalidArgumentReason =
   | 'MISSING_PATH'
   | 'RELATIVE_PATH'
   | 'NOT_A_FILE'
-  | 'INVALID_FLAVOUR';
+  | 'INVALID_FLAVOUR'
+  | 'OUTSIDE_ALLOWED_DIRS'
+  | 'ALLOWED_DIRS_NOT_SET';
 
 /**
  * 引数・フラグ・環境を変えれば同じ判定が成功しうるか（SPEC-VERIFY-COMMON-ERRORS-005）。
@@ -71,6 +74,8 @@ export class PdfVerifyError extends Error {
     public readonly hint?: string,
     public readonly reason?: InvalidArgumentReason,
     public readonly nextActions?: NextAction[],
+    /** `detail` に reason と並べて書く値（0.36.0 の許可フォルダーで使う） */
+    public readonly detailExtra?: Record<string, unknown>,
   ) {
     super(message);
     this.name = 'PdfVerifyError';
@@ -107,13 +112,19 @@ export interface StructuredError {
   /** 書くことがあるときだけ置く（`INVALID_ARGUMENT` の細かい理由） */
   detail?: {
     reason?: InvalidArgumentReason;
+    [key: string]: unknown;
   };
 }
 
 function toBody(
   error: string,
   code: VerifyErrorCode,
-  options: { hint?: string; reason?: InvalidArgumentReason; nextActions?: NextAction[] } = {},
+  options: {
+    hint?: string;
+    reason?: InvalidArgumentReason;
+    nextActions?: NextAction[];
+    detailExtra?: Record<string, unknown>;
+  } = {},
 ): StructuredError {
   return {
     error,
@@ -123,7 +134,9 @@ function toBody(
     ...(options.nextActions && options.nextActions.length > 0
       ? { next_actions: options.nextActions }
       : {}),
-    ...(options.reason !== undefined ? { detail: { reason: options.reason } } : {}),
+    ...(options.reason !== undefined
+      ? { detail: { reason: options.reason, ...(options.detailExtra ?? {}) } }
+      : {}),
   };
 }
 
@@ -134,6 +147,7 @@ export function handleStructuredError(error: unknown): StructuredError {
       hint: error.hint,
       reason: error.reason,
       nextActions: error.nextActions,
+      detailExtra: error.detailExtra,
     });
   }
   const message = error instanceof Error ? error.message : String(error);
@@ -183,6 +197,8 @@ export async function assertReadablePdf(filePath: string): Promise<void> {
       'Provide an absolute path such as /path/to/document.pdf',
     );
   }
+  // 許可フォルダーの外は、ファイルがあるかどうかも確かめずに断る（0.36.0）
+  assertPathAllowed('file_path', filePath);
   let info: Awaited<ReturnType<typeof stat>>;
   try {
     info = await stat(filePath);
