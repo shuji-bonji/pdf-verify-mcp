@@ -115,6 +115,7 @@ Values that decide locations and trust are set by whoever starts the server, not
 | Trusted OCSP responders | `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` | `trustedOcspResponders` | Same as above |
 | Private hosts that revocation checks may contact | `PDF_VERIFY_PRIVATE_HOSTS` | `privateHosts` | Host names or IP addresses; the env var is comma-separated |
 | Maximum revocation response size | `PDF_VERIFY_MAX_REVOCATION_BYTES` | — | Bytes (default 33554432 = 32 MiB) |
+| Maximum size of a PDF the tools open | `PDF_VERIFY_MAX_FILE_SIZE_MB` | — | MiB (default 200). See "What raising the size limit costs" below (v0.37.0) |
 
 ```json
 {
@@ -199,6 +200,17 @@ The native subset stops where pdf-lib does. Rules needing content-stream analysi
 
 > Without an explicit flavour, PDF/UA is selected only when the document declares PDF/UA and not PDF/A. Use pdf-reader-mcp's `inspect_tags` to examine the structure tree itself; conformance judgment lives here.
 
+## What raising the size limit costs (v0.37.0)
+
+The tools refuse a PDF larger than 200 MiB with `FILE_TOO_LARGE`. Set `PDF_VERIFY_MAX_FILE_SIZE_MB` (in MiB) where the server is started to change the limit. The tools read the whole file into memory, so memory use grows with the file. Peak resident memory measured on 0.36.2 with only the limit constant changed (Linux x64, Node 22.23.5, one call per server process; about 98 MiB right after start):
+
+| Tool | 99 MiB file | 199 MiB file |
+|---|---|---|
+| `verify_signatures`, `verify_integrity`, `identify_conformance`, `detect_pades_level` | 366–401 MiB | 562–699 MiB |
+| `evaluate_policy`, `validate_conformance` (`engine: "native"`, `pdfua-1`) | 368–497 MiB | 569–899 MiB |
+
+The specimens were one-page PDFs holding one or 2,000 uncompressed image XObjects. Not measured: signed documents, Tagged PDF, validation through veraPDF (a separate process), documents with many pages.
+
 ## Errors (v0.33.0, legacy names removed in v0.34.0)
 
 A failed call returns `isError: true` with a JSON body in the PDF family shape. Branch on `code`, not on the sentence.
@@ -219,7 +231,7 @@ A failed call returns `isError: true` with a JSON body in the PDF family shape. 
 | `INVALID_PDF` | The file breaks an ISO 32000 structural clause named in `error` (a text file or an empty file breaks §7.5.2). **A finding about the file, not a server failure** | `false` |
 | `ENCRYPTED_PDF` | Encryption stops the check. Supply `password`. A PDF/A check of a document whose key cannot be derived returns this whatever the engine (0.35.0); for a document whose key can be derived, `engine: "native"` runs the subset | `true` |
 | `WRONG_PASSWORD` | The supplied password is wrong | `true` |
-| `FILE_TOO_LARGE` | Over the size limit | `false` |
+| `FILE_TOO_LARGE` | The file is over the size limit: 200 MiB unless `PDF_VERIFY_MAX_FILE_SIZE_MB` is set. `error` gives the size and the limit in bytes, `detail` has `sizeBytes`, `limitBytes` and `envVar`, and `next_actions` has `raise_size_limit` with a value that lets this file through. The limit is this server's setting, not a limit of the PDF format (v0.37.0; through 0.36.x the limit was a fixed 100 MiB and `retryable` was `false`) | `true` |
 | `INVALID_BYTE_RANGE` | A signature's `/ByteRange` is malformed | `false` |
 | `VERAPDF_NOT_FOUND` / `VERAPDF_NOT_AVAILABLE` | `engine: "verapdf"` was asked for and veraPDF cannot be used | `true` |
 | `VERAPDF_NO_RESULT` | veraPDF ran and returned no validation result | `false` |

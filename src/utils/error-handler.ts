@@ -7,7 +7,7 @@
 
 import { stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import { MAX_FILE_SIZE } from '../constants.js';
+import { MAX_FILE_SIZE_ENV, MIB, maxFileSizeBytes } from '../constants.js';
 import { LocationError, type LocationReason, resolveReadPath } from '../services/locations.js';
 
 /**
@@ -46,9 +46,10 @@ export const RETRYABLE: Readonly<Record<VerifyErrorCode, boolean>> = {
   WRONG_PASSWORD: true,
   VERAPDF_NOT_FOUND: true,
   VERAPDF_NOT_AVAILABLE: true,
+  // 上限は環境変数で変えられる（SPEC-VERIFY-COMMON-ERRORS-006。0.36.x までは定数で false）
+  FILE_TOO_LARGE: true,
   DOC_NOT_FOUND: false,
   INVALID_PDF: false,
-  FILE_TOO_LARGE: false,
   INVALID_BYTE_RANGE: false,
   VERAPDF_NO_RESULT: false,
   INTERNAL_ERROR: false,
@@ -83,6 +84,43 @@ export class PdfVerifyError extends Error {
   get retryable(): boolean {
     return RETRYABLE[this.code];
   }
+}
+
+/** 大きさをバイト数（3 桁ごとのコンマ）で書き、MiB の概数（小数 1 桁）を括弧に入れて添える。 */
+function formatSize(bytes: number): string {
+  return `${bytes.toLocaleString('en-US')} bytes (${Number((bytes / MIB).toFixed(1))} MiB)`;
+}
+
+/**
+ * 大きさの上限を超えたときの例外（SPEC-VERIFY-COMMON-ERRORS-006。pdf-agent-stack#67）。
+ *
+ * 🔴 文に MiB の概数だけを書かない。上限をわずかに超えたファイルで、大きさと上限が同じ数になる
+ *    （pdf-reader-mcp#86）。
+ * 🔴 `example.env` の値は、大きさを MiB に直して切り上げた整数。判定は「上限より大きい」なので、
+ *    大きさがちょうど整数の MiB のときもその値で通る。
+ */
+export function fileTooLargeError(sizeBytes: number, limitBytes: number): PdfVerifyError {
+  const enough = Math.ceil(sizeBytes / MIB);
+  return new PdfVerifyError(
+    `The file is ${formatSize(sizeBytes)}, over this server's limit of ${formatSize(limitBytes)}.`,
+    'FILE_TOO_LARGE',
+    "The limit is this server's own setting, not a limit of the PDF format (ISO 32000-2 " +
+      `Annex C). To check this file, set the environment variable ${MAX_FILE_SIZE_ENV} (in MiB) ` +
+      `to ${enough} or more in the configuration that starts this server, then start the server ` +
+      'again. Every tool of this server reads the whole file into memory, so memory use grows ' +
+      'with the file (about 2 to 4 times its size). This server has no tool that splits a PDF.',
+    undefined,
+    [
+      {
+        action: 'raise_size_limit',
+        reason:
+          `Set ${MAX_FILE_SIZE_ENV} (in MiB) to at least the value in example.env where the ` +
+          'server is started, restart the server, then call the same tool again.',
+        example: { env: { [MAX_FILE_SIZE_ENV]: String(enough) } },
+      },
+    ],
+    { sizeBytes, limitBytes, envVar: MAX_FILE_SIZE_ENV },
+  );
 }
 
 /** `INVALID_ARGUMENT` を作る。理由は `detail.reason` に出る。 */
@@ -133,8 +171,14 @@ function toBody(
     ...(options.nextActions && options.nextActions.length > 0
       ? { next_actions: options.nextActions }
       : {}),
-    ...(options.reason !== undefined
-      ? { detail: { reason: options.reason, ...(options.detailExtra ?? {}) } }
+    // reason の無い detail もある（FILE_TOO_LARGE の sizeBytes・limitBytes・envVar）
+    ...(options.reason !== undefined || options.detailExtra !== undefined
+      ? {
+          detail: {
+            ...(options.reason !== undefined ? { reason: options.reason } : {}),
+            ...(options.detailExtra ?? {}),
+          },
+        }
       : {}),
   };
 }
@@ -220,10 +264,6 @@ export async function assertReadablePdf(filePath: string): Promise<void> {
   if (!info.isFile()) {
     throw invalidArgument(`Not a regular file: ${filePath}`, 'NOT_A_FILE');
   }
-  if (info.size > MAX_FILE_SIZE) {
-    throw new PdfVerifyError(
-      `File too large: ${info.size} bytes (limit ${MAX_FILE_SIZE})`,
-      'FILE_TOO_LARGE',
-    );
-  }
+  const limit = maxFileSizeBytes();
+  if (info.size > limit) throw fileTooLargeError(info.size, limit);
 }

@@ -109,6 +109,7 @@ NonEmbeddedFonts・DevDepGS_*。
 | 信頼する OCSP レスポンダー | `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` | `trustedOcspResponders` | 同上 |
 | 失効確認で接続してよい社内ホスト | `PDF_VERIFY_PRIVATE_HOSTS` | `privateHosts` | ホスト名か IP アドレス。環境変数はカンマ区切り |
 | 失効確認の応答の上限 | `PDF_VERIFY_MAX_REVOCATION_BYTES` | — | バイト数（既定 33554432 = 32 MiB） |
+| ツールが開く PDF の大きさの上限 | `PDF_VERIFY_MAX_FILE_SIZE_MB` | — | MiB（既定 200）。下の「大きさの上限を上げると増えるもの」を参照（v0.37.0） |
 
 ```json
 {
@@ -193,6 +194,17 @@ PDF/UA のネイティブ違反には `severity` が付きます。`error` の�
 
 > flavour 未指定時は、PDF/A を宣言せず PDF/UA のみを宣言する文書に限り PDF/UA を自動選択します。構造ツリーそのものの調査は pdf-reader-mcp の `inspect_tags` を、準拠の判定は本サーバを使ってください。
 
+## 大きさの上限を上げると増えるもの（v0.37.0）
+
+ツールは、200 MiB を超える PDF を `FILE_TOO_LARGE` で断ります。上限を変えるには、サーバーを起動する設定で `PDF_VERIFY_MAX_FILE_SIZE_MB`（単位は MiB）を設定します。ツールはファイル全体をメモリーに読むので、使うメモリーはファイルの大きさとともに増えます。0.36.2 の上限の定数だけを書き替えて測った、最大の常駐メモリーは次のとおりです（Linux x64・Node 22.23.5。呼び出し 1 回ごとにサーバーを起動し直した。起動直後は約 98 MiB）。
+
+| ツール | 99 MiB のファイル | 199 MiB のファイル |
+|---|---|---|
+| `verify_signatures`・`verify_integrity`・`identify_conformance`・`detect_pades_level` | 366〜401 MiB | 562〜699 MiB |
+| `evaluate_policy`・`validate_conformance`（`engine: "native"`、`pdfua-1`） | 368〜497 MiB | 569〜899 MiB |
+
+検体は、無圧縮の画像 XObject を 1 個または 2,000 個持つ 1 ページの PDF です。測っていないのは、署名のある文書、タグ付き PDF、veraPDF を使う検証（別のプロセス）、ページの多い文書です。
+
 ## エラー（v0.33.0。旧い名前は v0.34.0 で外した）
 
 失敗した呼び出しは `isError: true` で、本文は PDF family の形の JSON です。分岐には文ではなく `code` を使ってください。
@@ -213,7 +225,7 @@ PDF/UA のネイティブ違反には `severity` が付きます。`error` の�
 | `INVALID_PDF` | ファイルが ISO 32000 の構造の条文に反している（条文は `error` にあります。テキストのファイルや 0 バイトのファイルは §7.5.2 に反します）。**サーバーの故障ではなく、文書についての所見です** | `false` |
 | `ENCRYPTED_PDF` | 暗号化のため判定を進めない。`password` を渡してください。鍵を導けない文書の PDF/A の判定は、エンジンにかかわらずこのコードになります（0.35.0）。鍵を導ける文書なら `engine: "native"` で内蔵の規則を当てられます | `true` |
 | `WRONG_PASSWORD` | 渡したパスワードが違う | `true` |
-| `FILE_TOO_LARGE` | サイズの上限を超えた | `false` |
+| `FILE_TOO_LARGE` | ファイルが大きさの上限を超えた。上限は、`PDF_VERIFY_MAX_FILE_SIZE_MB` を設定しなければ 200 MiB です。`error` に大きさと上限をバイト数で、`detail` に `sizeBytes`・`limitBytes`・`envVar` を、`next_actions` に `raise_size_limit`（このファイルが通る値）を返します。上限はこのサーバーの設定で、PDF の形式の制限ではありません（v0.37.0。0.36.x までは上限が 100 MiB の固定で、`retryable` は `false` でした） | `true` |
 | `INVALID_BYTE_RANGE` | 署名の `/ByteRange` が壊れている | `false` |
 | `VERAPDF_NOT_FOUND` / `VERAPDF_NOT_AVAILABLE` | `engine: "verapdf"` を指定したが veraPDF を使えない | `true` |
 | `VERAPDF_NO_RESULT` | veraPDF は動いたが判定の結果を返さなかった | `false` |

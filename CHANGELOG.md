@@ -2,6 +2,37 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.37.0] - proposed
+
+Version decided by the maintainer: 0.37.0 (`package.json` still says 0.36.2). The size limit and
+the `FILE_TOO_LARGE` response. Added `SPEC-VERIFY-COMMON-ERRORS-006`; changed `-005`. OpenSpec
+change `file-size-limit-from-env` (pdf-agent-stack#67).
+
+### Changed
+
+- **The size limit is 200 MiB by default and can be changed** with the environment variable
+  `PDF_VERIFY_MAX_FILE_SIZE_MB` (in MiB). Through 0.36.x it was a fixed 100 MiB.
+  - What a caller may notice: a PDF between 100 and 200 MiB now gets a result instead of
+    `FILE_TOO_LARGE`. Memory use grows with the file — a 199 MiB specimen took 562–899 MiB of
+    resident memory (README, "What raising the size limit costs"). To keep the earlier limit, set
+    `PDF_VERIFY_MAX_FILE_SIZE_MB=100`.
+  - A value that is not a positive number (`abc`, `0`, `-5`, empty) is read as the default.
+- **`FILE_TOO_LARGE` has the family's shape** (pdf-agent-stack `docs/specs/06` §2.3):
+  - `retryable` is `true` (was `false`) — the limit can be raised.
+  - `error` gives the size and the limit in bytes with the rounded MiB figure in parentheses:
+    `The file is 209,716,037 bytes (200 MiB), over this server's limit of 104,857,600 bytes
+    (100 MiB).` Before: `File too large: 209716037 bytes (limit 104857600)`.
+  - `hint` names the environment variable and says the limit is this server's setting, not a
+    limit of the PDF format.
+  - `detail` has `sizeBytes`, `limitBytes` and `envVar`.
+  - `next_actions` has `raise_size_limit`, whose `example.env` holds a value that lets the file
+    through.
+
+### Not verified
+
+- Memory use for signed documents, Tagged PDF, validation through veraPDF and documents with
+  many pages.
+
 ## [0.36.2] - proposed
 
 Proposed version: 0.36.2 (the maintainer decides; `package.json` still says 0.36.1). Dependency

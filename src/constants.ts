@@ -26,8 +26,29 @@ export const MAX_REVISIONS = 32;
 /** Violations / clause results listed by validate_conformance and validate_clauses */
 export const MAX_FINDINGS = 200;
 
-/** Maximum PDF file size in bytes (100MB) */
-export const MAX_FILE_SIZE = 100 * 1024 * 1024;
+/** 1 MiB（1,048,576 バイト）。大きさの上限の単位。 */
+export const MIB = 1024 * 1024;
+
+/** 大きさの上限を決める環境変数（単位は MiB。SPEC-VERIFY-COMMON-ERRORS-006。0.37.0） */
+export const MAX_FILE_SIZE_ENV = 'PDF_VERIFY_MAX_FILE_SIZE_MB';
+
+/**
+ * 設定が無いときの大きさの上限（MiB）。reader・writer と同じ値（pdf-agent-stack#67）。
+ *
+ * 199 MiB の検体で、verify の最大の常駐メモリーは 562〜899 MiB だった（0.36.2 の上限の定数
+ * だけを書き替えて測定。2026-12-13）。0.36.x までは 100 MiB の定数で、変える手段が無かった。
+ */
+export const DEFAULT_MAX_FILE_SIZE_MB = 200;
+
+/**
+ * そのときの大きさの上限（バイト）。呼ぶたびに環境変数を読む。
+ * 設定が無いとき・正の数でない値のときは既定（200 MiB）。
+ */
+export function maxFileSizeBytes(): number {
+  const raw = process.env[MAX_FILE_SIZE_ENV];
+  const mb = raw === undefined || raw.trim() === '' ? Number.NaN : Number(raw);
+  return Math.floor((Number.isFinite(mb) && mb > 0 ? mb : DEFAULT_MAX_FILE_SIZE_MB) * MIB);
+}
 
 /** Response format enum */
 export enum ResponseFormat {
