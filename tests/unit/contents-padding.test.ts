@@ -25,7 +25,13 @@ import {
   type TestIdentity,
 } from '../helpers/signed-pdf.js';
 
-/** 末尾が 0x00 になる CMS を引き当てる（確率 1/256 なので試行を重ねる） */
+/**
+ * 末尾がちょうど 1 バイトの 0x00 になる CMS を引き当てる（確率は約 1/256 なので試行を重ねる）。
+ *
+ * 🔴 末尾が `00 00` の CMS を引くと、下の対照（末尾の 0 を一律に落とす実装）が 2 バイト欠け、
+ *    `cms.length - 1` の比べが合わなくなる（CI で実際に落ちた。2026-12-18）。末尾の 2 バイト目が
+ *    0 でないものだけを使う
+ */
 async function makeCmsEndingInZero(
   signer: TestIdentity,
   tsa: TestIdentity,
@@ -33,7 +39,7 @@ async function makeCmsEndingInZero(
   for (let i = 0; i < 4000; i++) {
     const data = new Uint8Array([1, 2, 3, i & 0xff, (i >> 8) & 0xff]);
     const cms = await createCmsSignature(signer, data, tsa);
-    if (cms[cms.length - 1] === 0) return { cms, data };
+    if (cms[cms.length - 1] === 0 && cms[cms.length - 2] !== 0) return { cms, data };
   }
   throw new Error('could not produce a CMS ending in 0x00 within 4000 attempts');
 }
@@ -47,6 +53,7 @@ describe('/Contents の padding 除去（DER を削らない）', () => {
 
     // 前提の確認 — ここが崩れるとテストが何も測っていない
     expect(cms[cms.length - 1]).toBe(0);
+    expect(cms[cms.length - 2]).not.toBe(0);
 
     // 署名辞書に埋めたときと同じ形（ゼロ埋め）を作る
     const padded = new Uint8Array(cms.length + 128);
