@@ -2,6 +2,8 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
 ## [0.38.0] - 2026-12-19
 
 Minor release. Every tool. Added the capability `argument-names` with

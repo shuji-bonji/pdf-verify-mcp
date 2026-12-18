@@ -128,12 +128,18 @@ npm run check         # biome（lint + format）
 
 ## リリース
 
-1. `package.json` の version を上げる
-2. `CHANGELOG.md` に追記（英語）
+1. `CHANGELOG.md` の `## [Unreleased]` を `## [X.Y.Z] - YYYY-MM-DD` に書き換え、その上に空の `## [Unreleased]` を残す（英語）
+2. `package.json` の version を上げる
 3. コミット → push
 4. `git tag vX.Y.Z && git push origin vX.Y.Z` → `publish.yml` が Trusted Publisher (OIDC) で公開
 
 タグと version が一致しないと publish workflow が停止する。
+
+`CHANGELOG.md` の書き方: 実装 PR では `## [Unreleased]` の下に書く（版の案は本文に書かない。
+見出しを `- proposed` にしない）。リリースのコミットで `## [X.Y.Z] - YYYY-MM-DD`（公開日、JST）に
+書き換え、空の `## [Unreleased]` を残す。`publish.yml` は、版の節があること・見出しに日付があること・
+節に中身があること・`[Unreleased]` が空であることを確かめ、どれかが欠けると止まる
+（0.35.2 以降、`- proposed` の見出しが直されずに公開されていた）。
 
 ## ドキュメント方針
 
