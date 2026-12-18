@@ -7,6 +7,7 @@
  * - オンラインの失効確認は、公開でないアドレスに接続しない（例外は privateHosts）
  */
 import { once } from 'node:events';
+import { realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, symlink, writeFile } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -136,7 +137,9 @@ describe('filePath は読んでよい場所（入力の置き場所と出力先�
       filePath: 'signed.pdf',
     });
     expect(isError).toBe(false);
-    expect(body.file_path).toBe(pdfInside);
+    // 解決した絶対パスは、置き場所の実際のパス（シンボリックリンクを解いたもの）+ 名前。
+    // macOS の一時ディレクトリは /var → /private/var のリンクの下にあるので、pdfInside とは文字列が違う
+    expect(body.file_path).toBe(join(realpathSync(inside), 'signed.pdf'));
   });
 
   it('SPEC-VERIFY-LOCATIONS-002 2 か所で見つかる相対パスは候補を示して断る', async () => {
