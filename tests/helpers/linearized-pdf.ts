@@ -122,7 +122,7 @@ function assemble(given: Layout): { text: string; measured: Layout } {
   // Part 6 — first-page objects.
   put(
     4,
-    '4 0 obj\n<< /Type /Page /Parent 1 0 R /MediaBox [0 0 612 792] /Contents 5 0 R >>\nendobj\n',
+    '4 0 obj\n<< /Type /Page /Parent 1 0 R /MediaBox [0 0 612 792] /Resources << >> /Contents 5 0 R >>\nendobj\n',
   );
   put(5, streamObject(5, 'BT 72 720 Td (Hello linearised) Tj ET'));
   measured.firstPageEnd = at();

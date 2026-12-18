@@ -499,7 +499,7 @@ function buildTemplate(options: BuildPdfOptions): PdfTemplate {
   const objects: string[] = [
     `1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /SigFlags 3 >>${perms}${metadata}${dssEntry} >>\nendobj\n`,
     `2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n`,
-    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] /Contents 6 0 R >>\nendobj\n`,
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Annots [4 0 R] /Contents 6 0 R >>\nendobj\n`,
     `4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Sig /T (Signature1) /Rect [0 0 0 0] /F 132 /P 3 0 R /V 5 0 R >>\nendobj\n`,
     `5 0 obj\n<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /${subFilter} /ByteRange ${byteRangePlaceholder} /Contents ${contentsPlaceholder} /M (D:20260712120000+09'00') /Reason (Unit test) /Location (Fixture)${reference} >>\nendobj\n`,
     `6 0 obj\n<< /Length ${streamContent.length} >>\nstream\n${streamContent}\nendstream\nendobj\n`,
