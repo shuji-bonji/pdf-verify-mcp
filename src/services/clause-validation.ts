@@ -22,6 +22,7 @@ import type { ReadingScope, Truncation } from '../types.js';
 import { assertReadablePdf, toStructuralRefusal } from '../utils/error-handler.js';
 import { logger } from '../utils/logger.js';
 import { capArray } from '../utils/truncation.js';
+import { asBytes } from './pdf-parser.js';
 
 /** 収録済み制約 1 件の結果（pdf-constraints の 4 状態をそのまま運ぶ） */
 export interface ClauseResult {
@@ -124,8 +125,7 @@ export async function validateClauses(
   let scope: ReadingScope;
   try {
     scope = toReadingScope(
-      (await openDocument(new Uint8Array(await readFile(filePath)), { onDebug: logger.debug }))
-        .scope,
+      (await openDocument(asBytes(await readFile(filePath)), { onDebug: logger.debug })).scope,
     );
   } catch (error) {
     throw toStructuralRefusal(error);

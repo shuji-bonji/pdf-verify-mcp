@@ -26,6 +26,17 @@ All notable changes to this project will be documented in this file.
   validators used to end their summary note with it whatever the reason, which told a user
   whose veraPDF was configured, or who had asked for `engine: "native"`, to install something
   they already had. The advice now sits in the not-performed note at the top of `notes`.
+- **Reading a file no longer makes a second copy of it** (#51). `parsePdf` read the
+  file with `readFile` and then wrote `new Uint8Array(buffer)`, which copies the whole
+  content into a new region; `validate_clauses` did the same before opening the
+  document. Both now view the `Buffer` in place (`asBytes`, with its `byteOffset` and
+  `byteLength`, because a `Buffer` can be a slice of Node's pool). Measured on a
+  300 MiB one-page PDF with an uncompressed stream, the peak resident memory of
+  `parsePdf` fell from 949 MiB to 649 MiB (the #51 report measured 3,097 → 2,098 MiB
+  on 999 MiB). No reader of the bytes assumed `byteOffset` 0: every `.buffer` use in
+  `src` and in `@normativepdf/recover` already passes the offset. Responses do not
+  change. `tests/unit/read-without-copy.test.ts` checks that the parsed bytes share
+  the `readFile` buffer; it fails with the copy put back.
 
 ## [0.38.0] - 2026-12-19
 

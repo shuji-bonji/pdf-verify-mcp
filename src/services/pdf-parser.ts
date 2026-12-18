@@ -215,13 +215,22 @@ export async function loadPdfDocument(
 }
 
 /**
+ * `readFile` の Buffer を、複製せずに Uint8Array として見る（#51）。
+ *
+ * `new Uint8Array(buffer)` は中身を新しい領域に写すので、ファイル 1 つ分のメモリーを
+ * 余計に使う（999 MiB の検体で常駐メモリーが 3,097 → 2,098 MiB）。Buffer は Node の
+ * プールから切り出されることがあるので、`byteOffset` と `byteLength` を必ず渡す。
+ */
+export function asBytes(buffer: Buffer): Uint8Array {
+  return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+}
+
+/**
  * Parse a PDF file and extract everything the verification tools need.
  */
 export async function parsePdf(filePath: string, options: ParseOptions = {}): Promise<ParsedPdf> {
   await assertReadablePdf(filePath);
-  const buffer = await readFile(filePath);
-  const bytes = new Uint8Array(buffer);
-  return parsePdfBytes(bytes, options);
+  return parsePdfBytes(asBytes(await readFile(filePath)), options);
 }
 
 /** Parse from in-memory bytes (used by tests) */
