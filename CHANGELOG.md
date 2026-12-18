@@ -2,9 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.38.0] - proposed
+## [0.38.0] - 2026-12-19
 
-Version proposed: 0.38.0 (minor). Every tool. Added the capability `argument-names` with
+Minor release. Every tool. Added the capability `argument-names` with
 `SPEC-VERIFY-ARGUMENT-NAMES-001` to `-004`, and changed the argument names in the requirements of
 `common-output`, `locations` and `verify-signatures`. OpenSpec change `camel-case-arguments`
 (#52, pdf-agent-stack#75).
@@ -39,10 +39,9 @@ Version proposed: 0.38.0 (minor). Every tool. Added the capability `argument-nam
     (`src/tools/legacy-arguments.ts`, the same as pdf-reader-mcp); the JSON Schema shown by
     `tools/list` is the original one.
 
-## [0.37.0] - proposed
+## [0.37.0] - 2026-12-14
 
-Version decided by the maintainer: 0.37.0 (`package.json` still says 0.36.2). The size limit and
-the `FILE_TOO_LARGE` response. Added `SPEC-VERIFY-COMMON-ERRORS-006`; changed `-005`. OpenSpec
+Minor release. The size limit and the `FILE_TOO_LARGE` response. Added `SPEC-VERIFY-COMMON-ERRORS-006`; changed `-005`. OpenSpec
 change `file-size-limit-from-env` (pdf-agent-stack#67).
 
 ### Changed
@@ -70,10 +69,9 @@ change `file-size-limit-from-env` (pdf-agent-stack#67).
 - Memory use for signed documents, Tagged PDF, validation through veraPDF and documents with
   many pages.
 
-## [0.36.2] - proposed
+## [0.36.2] - 2026-12-13
 
-Proposed version: 0.36.2 (the maintainer decides; `package.json` still says 0.36.1). Dependency
-update only: **normativepdf 0.10.0 → 0.12.0**, **@normativepdf/recover 0.2.0 → 0.2.1** and
+Patch release. Dependency update only: **normativepdf 0.10.0 → 0.12.0**, **@normativepdf/recover 0.2.0 → 0.2.1** and
 **@shuji-bonji/pdf-constraints 0.7.3 → 0.7.4**. No tool, argument or verdict changes. No OpenSpec
 change.
 
