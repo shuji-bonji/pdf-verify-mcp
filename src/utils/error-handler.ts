@@ -33,6 +33,8 @@ export type InvalidArgumentReason =
   | 'RELATIVE_PATH'
   | 'NOT_A_FILE'
   | 'INVALID_FLAVOUR'
+  // 新しい引数の名前と旧名に違う値が渡された（0.38.0。SPEC-VERIFY-ARGUMENT-NAMES-003）
+  | 'CONFLICTING_ARGUMENTS'
   | LocationReason;
 
 /**
@@ -250,7 +252,7 @@ export async function assertReadablePdf(filePath: string): Promise<void> {
   }
   // 読んでよい場所（PDF_INPUT_DIRS・PDF_OUTPUT_DIR）の外は、ファイルがあるかどうかも
   // 確かめずに断る（0.36.0）。相対パスはツールの入口で絶対パスに直してある（tools/index.ts）
-  resolveReadPath('file_path', filePath);
+  resolveReadPath('filePath', filePath);
   let info: Awaited<ReturnType<typeof stat>>;
   try {
     info = await stat(filePath);

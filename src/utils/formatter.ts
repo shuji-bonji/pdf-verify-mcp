@@ -27,7 +27,7 @@ import { truncationLine } from './truncation.js';
 export function truncateIfNeeded(text: string): { text: string; truncated: boolean } {
   if (text.length <= CHARACTER_LIMIT) return { text, truncated: false };
   return {
-    text: `${text.slice(0, CHARACTER_LIMIT)}\n\n…(truncated — use response_format: "json" for the complete report)`,
+    text: `${text.slice(0, CHARACTER_LIMIT)}\n\n…(truncated — use responseFormat: "json" for the complete report)`,
     truncated: true,
   };
 }

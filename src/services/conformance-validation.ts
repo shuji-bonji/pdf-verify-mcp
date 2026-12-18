@@ -319,7 +319,7 @@ async function validate(
           action: 'validate_conformance',
           reason:
             'Call again with the user password so the document can be decrypted and every rule checked.',
-          example: { file_path: filePath, password: '<user password>' },
+          example: { filePath, password: '<user password>' },
         },
       ],
     );

@@ -1,7 +1,7 @@
 /**
  * 0.36.0: 場所と信頼に関わる値を、ツールの引数ではなく起動時の設定で決める。
  *
- * - file_path は入力の置き場所と出力先（PDF_INPUT_DIRS・PDF_OUTPUT_DIR / config.json の
+ * - filePath は入力の置き場所と出力先（PDF_INPUT_DIRS・PDF_OUTPUT_DIR / config.json の
  *   inputDirs・outputDir）の中だけ。相対パスはそれらを基準に解決する
  * - trust_anchors・trusted_ocsp_responders は引数から外し、環境変数と設定ファイルで渡す
  * - オンラインの失効確認は、公開でないアドレスに接続しない（例外は privateHosts）
@@ -54,7 +54,7 @@ async function connect(): Promise<Client> {
 }
 
 async function callJson(client: Client, name: string, args: Record<string, unknown>) {
-  const res = await client.callTool({ name, arguments: { response_format: 'json', ...args } });
+  const res = await client.callTool({ name, arguments: { responseFormat: 'json', ...args } });
   const text = (res.content as Array<{ text: string }>)[0]?.text ?? '';
   return { isError: res.isError === true, text, body: JSON.parse(text) };
 }
@@ -85,21 +85,21 @@ beforeAll(async () => {
   await writeFile(caPem, certificateToPem(ca));
 });
 
-describe('file_path は読んでよい場所（入力の置き場所と出力先）の中だけ読む', () => {
+describe('filePath は読んでよい場所（入力の置き場所と出力先）の中だけ読む', () => {
   it('SPEC-VERIFY-LOCATIONS-001 外のファイルを読まずに断る', async () => {
     process.env.PDF_INPUT_DIRS = inside;
     const client = await connect();
-    const { isError, body } = await callJson(client, 'verify_integrity', { file_path: pdfOutside });
+    const { isError, body } = await callJson(client, 'verify_integrity', { filePath: pdfOutside });
     expect(isError).toBe(true);
     expect(body.code).toBe('INVALID_ARGUMENT');
-    expect(body.detail).toMatchObject({ reason: 'OUTSIDE_LOCATIONS', argument: 'file_path' });
+    expect(body.detail).toMatchObject({ reason: 'OUTSIDE_LOCATIONS', argument: 'filePath' });
   });
 
   it('SPEC-VERIFY-LOCATIONS-001 外の存在しないパスも有無を明かさない', async () => {
     process.env.PDF_INPUT_DIRS = inside;
     const client = await connect();
     const { body } = await callJson(client, 'verify_signatures', {
-      file_path: join(outside, 'no-such.pdf'),
+      filePath: join(outside, 'no-such.pdf'),
     });
     expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
   });
@@ -109,7 +109,7 @@ describe('file_path は読んでよい場所（入力の置き場所と出力先
     const link = join(inside, 'link.pdf');
     await symlink(pdfOutside, link).catch(() => {});
     const client = await connect();
-    const { body, text } = await callJson(client, 'detect_pades_level', { file_path: link });
+    const { body, text } = await callJson(client, 'detect_pades_level', { filePath: link });
     expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
     expect(text).not.toContain('work-other');
   });
@@ -117,7 +117,7 @@ describe('file_path は読んでよい場所（入力の置き場所と出力先
   it('SPEC-VERIFY-LOCATIONS-001 中のファイルは今までどおり読む', async () => {
     process.env.PDF_INPUT_DIRS = inside;
     const client = await connect();
-    const { isError } = await callJson(client, 'verify_integrity', { file_path: pdfInside });
+    const { isError } = await callJson(client, 'verify_integrity', { filePath: pdfInside });
     expect(isError).toBe(false);
   });
 
@@ -125,7 +125,7 @@ describe('file_path は読んでよい場所（入力の置き場所と出力先
     delete process.env.PDF_INPUT_DIRS;
     process.env.PDF_OUTPUT_DIR = outside;
     const client = await connect();
-    const { isError } = await callJson(client, 'verify_integrity', { file_path: pdfOutside });
+    const { isError } = await callJson(client, 'verify_integrity', { filePath: pdfOutside });
     expect(isError).toBe(false);
   });
 
@@ -133,7 +133,7 @@ describe('file_path は読んでよい場所（入力の置き場所と出力先
     process.env.PDF_INPUT_DIRS = inside;
     const client = await connect();
     const { isError, body } = await callJson(client, 'verify_integrity', {
-      file_path: 'signed.pdf',
+      filePath: 'signed.pdf',
     });
     expect(isError).toBe(false);
     expect(body.file_path).toBe(pdfInside);
@@ -142,7 +142,7 @@ describe('file_path は読んでよい場所（入力の置き場所と出力先
   it('SPEC-VERIFY-LOCATIONS-002 2 か所で見つかる相対パスは候補を示して断る', async () => {
     process.env.PDF_INPUT_DIRS = [inside, outside].join(delimiter);
     const client = await connect();
-    const { body } = await callJson(client, 'verify_integrity', { file_path: 'signed.pdf' });
+    const { body } = await callJson(client, 'verify_integrity', { filePath: 'signed.pdf' });
     expect(body.code).toBe('INVALID_ARGUMENT');
     expect(body.detail?.reason).toBe('AMBIGUOUS_PATH');
     expect(body.detail?.candidates).toHaveLength(2);
@@ -151,7 +151,7 @@ describe('file_path は読んでよい場所（入力の置き場所と出力先
   it('SPEC-VERIFY-LOCATIONS-002 見つからない相対パスは DOC_NOT_FOUND', async () => {
     process.env.PDF_INPUT_DIRS = inside;
     const client = await connect();
-    const { body } = await callJson(client, 'verify_integrity', { file_path: 'none.pdf' });
+    const { body } = await callJson(client, 'verify_integrity', { filePath: 'none.pdf' });
     expect(body.code).toBe('DOC_NOT_FOUND');
     expect(body.detail?.reason).toBe('NOT_FOUND_IN_LOCATIONS');
   });
@@ -160,7 +160,7 @@ describe('file_path は読んでよい場所（入力の置き場所と出力先
     process.env.PDF_INPUT_DIRS = inside;
     const client = await connect();
     const { body } = await callJson(client, 'verify_integrity', {
-      file_path: '../work-other/signed.pdf',
+      filePath: '../work-other/signed.pdf',
     });
     expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
   });
@@ -173,10 +173,10 @@ describe('file_path は読んでよい場所（入力の置き場所と出力先
       return; // シンボリックリンクを作れない環境では飛ばす
     }
     const client = await connect();
-    const { body } = await callJson(client, 'verify_integrity', { file_path: 'innocent-link.pdf' });
+    const { body } = await callJson(client, 'verify_integrity', { filePath: 'innocent-link.pdf' });
     expect(body.code).toBe('INVALID_ARGUMENT');
     expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
-    expect(body.detail?.argument).toBe('file_path');
+    expect(body.detail?.argument).toBe('filePath');
     expect(JSON.stringify(body)).not.toContain('work-other');
   });
 
@@ -189,7 +189,7 @@ describe('file_path は読んでよい場所（入力の置き場所と出力先
     }
     const client = await connect();
     const { body } = await callJson(client, 'verify_integrity', {
-      file_path: 'linked-folder/no-such.pdf',
+      filePath: 'linked-folder/no-such.pdf',
     });
     expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
     expect(JSON.stringify(body)).not.toContain('work-other');
@@ -198,7 +198,7 @@ describe('file_path は読んでよい場所（入力の置き場所と出力先
   it('SPEC-VERIFY-LOCATIONS-003 断った本文に引数・パス・場所と環境変数の名前がある', async () => {
     process.env.PDF_INPUT_DIRS = inside;
     const client = await connect();
-    const { body } = await callJson(client, 'verify_integrity', { file_path: pdfOutside });
+    const { body } = await callJson(client, 'verify_integrity', { filePath: pdfOutside });
     expect(body.hint).toContain('PDF_INPUT_DIRS');
     expect(body.detail).toMatchObject({ path: pdfOutside, inputDirs: [expect.any(String)] });
   });
@@ -214,7 +214,7 @@ describe('file_path は読んでよい場所（入力の置き場所と出力先
     delete process.env.PDF_INPUT_DIRS;
     process.env.PDF_AGENT_STACK_CONFIG = join(root, 'no-config.json');
     const client = await connect();
-    const { body } = await callJson(client, 'validate_clauses', { file_path: pdfInside });
+    const { body } = await callJson(client, 'validate_clauses', { filePath: pdfInside });
     expect(body.code).toBe('INVALID_ARGUMENT');
     expect(body.detail).toMatchObject({ reason: 'LOCATIONS_NOT_SET', inputDirs: [] });
   });
@@ -226,7 +226,7 @@ describe('file_path は読んでよい場所（入力の置き場所と出力先
     process.env.PDF_AGENT_STACK_CONFIG = config;
     const client = await connect();
     expect(client.getInstructions()).not.toContain('NOT CONFIGURED');
-    const { isError } = await callJson(client, 'verify_integrity', { file_path: pdfInside });
+    const { isError } = await callJson(client, 'verify_integrity', { filePath: pdfInside });
     expect(isError).toBe(false);
   });
 
@@ -236,7 +236,7 @@ describe('file_path は読んでよい場所（入力の置き場所と出力先
     await writeFile(config, JSON.stringify({ allowedDirs: [inside] }));
     process.env.PDF_AGENT_STACK_CONFIG = config;
     const client = await connect();
-    const { body } = await callJson(client, 'verify_integrity', { file_path: pdfInside });
+    const { body } = await callJson(client, 'verify_integrity', { filePath: pdfInside });
     expect(body.detail?.reason).toBe('LOCATIONS_NOT_SET');
     expect(locationsStartupNote()).toContain('no longer read');
   });
@@ -249,7 +249,7 @@ describe('信頼の根拠は引数で渡せない', () => {
       for (const key of ['trust_anchors', 'trusted_ocsp_responders']) {
         const res = await client.callTool({
           name: tool,
-          arguments: { file_path: pdfInside, [key]: [caPem] },
+          arguments: { filePath: pdfInside, [key]: [caPem] },
         });
         expect(res.isError, `${tool} ${key}`).toBe(true);
       }
@@ -263,7 +263,7 @@ describe('信頼の根拠は引数で渡せない', () => {
     delete process.env.PDF_VERIFY_TRUST_ANCHORS;
     process.env.PDF_AGENT_STACK_CONFIG = config;
     const client = await connect();
-    const { body } = await callJson(client, 'verify_signatures', { file_path: pdfInside });
+    const { body } = await callJson(client, 'verify_signatures', { filePath: pdfInside });
     expect(body.signatures[0].trust.status).toBe(TrustStatus.TRUSTED);
   });
 

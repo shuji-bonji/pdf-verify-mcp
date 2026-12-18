@@ -28,8 +28,8 @@ const ValidateClausesSchema = z
   .strict();
 
 type ValidateClausesInput = {
-  file_path: string;
-  response_format: ResponseFormat;
+  filePath: string;
+  responseFormat: ResponseFormat;
   domains?: string[];
   given?: Record<string, boolean | string | number>;
 };
@@ -48,8 +48,8 @@ The mapping and its evaluation live in @shuji-bonji/pdf-constraints; this tool r
 Bundled domains: ${listClauseDomains().join(', ')}
 
 Args:
-  - file_path (string): Path to a local PDF file (absolute, or relative to the input / output folders)
-  - response_format ('markdown' | 'json'): Output format (default: 'markdown')
+  - filePath (string): Path to a local PDF file (absolute, or relative to the input / output folders)
+  - responseFormat ('markdown' | 'json'): Output format (default: 'markdown')
   - domains (string[], optional): Restrict to specific domains
   - given (object, optional): External facts, e.g. { "isSubset": true }
 
@@ -86,13 +86,13 @@ Examples:
     },
     async (params: ValidateClausesInput) => {
       try {
-        const report = await validateClauses(params.file_path, {
+        const report = await validateClauses(params.filePath, {
           domains: params.domains,
           given: params.given,
         });
         const text = renderBody(
-          params.response_format === ResponseFormat.JSON,
-          params.file_path,
+          params.responseFormat === ResponseFormat.JSON,
+          params.filePath,
           report,
           () => formatClauseValidation(report),
         );

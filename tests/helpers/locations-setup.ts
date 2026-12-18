@@ -1,5 +1,5 @@
 /**
- * テスト全体の準備: 0.36.0 から、file_path は読んでよい場所（PDF_INPUT_DIRS・PDF_OUTPUT_DIR）の
+ * テスト全体の準備: 0.36.0 から、filePath は読んでよい場所（PDF_INPUT_DIRS・PDF_OUTPUT_DIR）の
  * 中だけを読む。既存のテストが使う一時ディレクトリとリポジトリを入力の置き場所にする。
  * 期待値は変えない。手元の設定ファイル（~/.config/pdf-agent-stack/config.json）は読まない。
  */

@@ -17,8 +17,8 @@ export function registerIdentifyConformance(server: McpServer): void {
       description: `Identify declared PDF/A (pdfaid) and PDF/UA (pdfuaid) conformance in a PDF's XMP metadata.
 
 Args:
-  - file_path (string): Path to a local PDF file (absolute, or relative to the input / output folders)
-  - response_format ('markdown' | 'json'): Output format (default: 'markdown')
+  - filePath (string): Path to a local PDF file (absolute, or relative to the input / output folders)
+  - responseFormat ('markdown' | 'json'): Output format (default: 'markdown')
 
 Returns:
   Every report begins with file_path (the path as received, so answers to side-by-side calls can be matched to their inputs; markdown shows it as "File:" under the heading), then a "scope" object - how far the reading got, not a verdict: whether the cross-reference chain could be walked to the end (chainStop), whether this tool had to rebuild the cross-reference table itself (reconstructed - when true, the table is this tool's reconstruction and not the one the file carries), how many objects and sections were read, and whether an encrypted document could be opened. Read it before the verdict: "no violations" over a rebuilt table is not the same statement as "no violations" over the file's own table.
@@ -42,11 +42,11 @@ Examples:
     },
     async (params: PdfToolInput) => {
       try {
-        const parsed = await parsePdf(params.file_path);
+        const parsed = await parsePdf(params.filePath);
         const report = identifyConformance(parsed);
         const text = renderBody(
-          params.response_format === ResponseFormat.JSON,
-          params.file_path,
+          params.responseFormat === ResponseFormat.JSON,
+          params.filePath,
           report,
           () => formatConformanceReport(report),
         );

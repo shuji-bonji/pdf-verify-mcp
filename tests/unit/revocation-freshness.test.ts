@@ -65,7 +65,7 @@ describe('freshness (thisUpdate vs validation time)', () => {
     expect(report.revocation?.thisUpdate).toBeTruthy();
   });
 
-  it('revocation_freshness widens the window', async () => {
+  it('revocationFreshness widens the window', async () => {
     const report = await verifyOne(pdf, { revocationFreshnessSeconds: 3 * 24 * 3600 });
     expect(report.revocation?.status).toBe(RevocationStatus.GOOD);
   });
@@ -269,7 +269,7 @@ describe('trust.chainRevocation', () => {
     });
   });
 
-  it('is null when check_revocation is none', async () => {
+  it('is null when checkRevocation is none', async () => {
     const inter = await createIdentity({ commonName: 'fr inter none', issuer: ca, isCa: true });
     const leaf4 = await createIdentity({ commonName: 'fr leaf4', issuer: inter });
     const report = await verifyOne(

@@ -4,7 +4,7 @@
  * - Chain: pkijs CertificateChainValidationEngine against user trust anchors
  * - Revocation, embedded: OCSP responses / CRLs from the DSS and CMS payload
  * - Revocation, online: OCSP via the certificate's AIA extension, CRL via
- *   CRLDistributionPoints (opt-in, check_revocation='online')
+ *   CRLDistributionPoints (opt-in, checkRevocation='online')
  */
 
 import { createHash } from 'node:crypto';
@@ -879,6 +879,6 @@ export async function checkRevocation(input: RevocationCheckInput): Promise<Revo
     nextUpdate: null,
     detail: input.online
       ? 'No usable revocation source (embedded data absent; online endpoints unreachable or undeclared)'
-      : 'No embedded revocation information found (use check_revocation="online" to query OCSP/CRL endpoints)',
+      : 'No embedded revocation information found (use checkRevocation="online" to query OCSP/CRL endpoints)',
   };
 }

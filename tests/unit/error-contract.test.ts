@@ -88,8 +88,8 @@ function expectShape(body: ErrorBody): void {
 describe('SPEC-VERIFY-COMMON-ERRORS-001 エラー応答の本文は family の平らな形にする', () => {
   it('SPEC-VERIFY-COMMON-ERRORS-001 存在しないパスのエラーが形どおり', async () => {
     const { isError, body } = await callError('identify_conformance', {
-      file_path: files.missing,
-      response_format: 'json',
+      filePath: files.missing,
+      responseFormat: 'json',
     });
     expect(isError).toBe(true);
     expectShape(body);
@@ -105,9 +105,9 @@ describe('SPEC-VERIFY-COMMON-ERRORS-001 エラー応答の本文は family の�
 
   it('SPEC-VERIFY-COMMON-ERRORS-001 移行の版の旧い名前を返さない', async () => {
     const bodies = [
-      (await callError('identify_conformance', { file_path: files.missing })).body,
-      (await callError('identify_conformance', { file_path: files.notPdf })).body,
-      (await callError('identify_conformance', { file_path: 'relative/file.pdf' })).body,
+      (await callError('identify_conformance', { filePath: files.missing })).body,
+      (await callError('identify_conformance', { filePath: files.notPdf })).body,
+      (await callError('identify_conformance', { filePath: 'relative/file.pdf' })).body,
       handleStructuredError(new Error('boom')) as unknown as ErrorBody,
     ];
     for (const body of bodies) {
@@ -120,39 +120,39 @@ describe('SPEC-VERIFY-COMMON-ERRORS-001 エラー応答の本文は family の�
 
 describe('SPEC-VERIFY-COMMON-ERRORS-002 同じ状況には family の共通語彙の code を返す', () => {
   it('SPEC-VERIFY-COMMON-ERRORS-002 存在しないパスは DOC_NOT_FOUND', async () => {
-    const { body } = await callError('identify_conformance', { file_path: files.missing });
+    const { body } = await callError('identify_conformance', { filePath: files.missing });
     expect(body.code).toBe('DOC_NOT_FOUND');
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-002 相対パスは INVALID_ARGUMENT', async () => {
-    const { body } = await callError('identify_conformance', { file_path: '../relative/file.pdf' });
+    const { body } = await callError('identify_conformance', { filePath: '../relative/file.pdf' });
     expect(body.code).toBe('INVALID_ARGUMENT');
     expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-002 見つからない相対パスは DOC_NOT_FOUND', async () => {
-    const { body } = await callError('identify_conformance', { file_path: 'relative/file.pdf' });
+    const { body } = await callError('identify_conformance', { filePath: 'relative/file.pdf' });
     expect(body.code).toBe('DOC_NOT_FOUND');
     expect(body.detail?.reason).toBe('NOT_FOUND_IN_LOCATIONS');
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-002 読んでよい場所の外は INVALID_ARGUMENT', async () => {
     const { body } = await callError('identify_conformance', {
-      file_path: '/no-such-root/file.pdf',
+      filePath: '/no-such-root/file.pdf',
     });
     expect(body.code).toBe('INVALID_ARGUMENT');
     expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-002 フォルダーは INVALID_ARGUMENT', async () => {
-    const { body } = await callError('identify_conformance', { file_path: files.folder });
+    const { body } = await callError('identify_conformance', { filePath: files.folder });
     expect(body.code).toBe('INVALID_ARGUMENT');
     expect(body.detail?.reason).toBe('NOT_A_FILE');
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-002 不正な flavour は INVALID_ARGUMENT', async () => {
     const { isError, body } = await callError('validate_conformance', {
-      file_path: files.valid,
+      filePath: files.valid,
       flavour: 'pdfa-4b',
       engine: 'native',
     });
@@ -167,7 +167,7 @@ describe('SPEC-VERIFY-COMMON-ERRORS-003 構造の条文に反して読めない�
   const FINDING = /finding about the file, not a failure of this server/;
 
   it('SPEC-VERIFY-COMMON-ERRORS-003 PDF でないファイルは INVALID_PDF', async () => {
-    const { body } = await callError('identify_conformance', { file_path: files.notPdf });
+    const { body } = await callError('identify_conformance', { filePath: files.notPdf });
     expectShape(body);
     expect(body.code).toBe('INVALID_PDF');
     expect(body.error).toContain('§7.5.2');
@@ -175,13 +175,13 @@ describe('SPEC-VERIFY-COMMON-ERRORS-003 構造の条文に反して読めない�
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-003 0 バイトのファイルは INVALID_PDF', async () => {
-    const { body } = await callError('identify_conformance', { file_path: files.empty });
+    const { body } = await callError('identify_conformance', { filePath: files.empty });
     expect(body.code).toBe('INVALID_PDF');
     expect(body.error).toContain('§7.5.2');
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-003 組み直す材料の無い文書は INVALID_PDF', async () => {
-    const { body } = await callError('validate_clauses', { file_path: files.noObjects });
+    const { body } = await callError('validate_clauses', { filePath: files.noObjects });
     expectShape(body);
     expect(body.code).toBe('INVALID_PDF');
     expect(body.hint).toMatch(FINDING);
@@ -190,25 +190,25 @@ describe('SPEC-VERIFY-COMMON-ERRORS-003 構造の条文に反して読めない�
 
 describe('SPEC-VERIFY-COMMON-ERRORS-004 7 ツールは同じパスの失敗に同じ code を返す', () => {
   it('SPEC-VERIFY-COMMON-ERRORS-004 validate_clauses も存在しないパスは DOC_NOT_FOUND', async () => {
-    const { body } = await callError('validate_clauses', { file_path: files.missing });
+    const { body } = await callError('validate_clauses', { filePath: files.missing });
     expect(body.code).toBe('DOC_NOT_FOUND');
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-004 validate_clauses も相対パスは INVALID_ARGUMENT', async () => {
-    const { body } = await callError('validate_clauses', { file_path: '../relative/file.pdf' });
+    const { body } = await callError('validate_clauses', { filePath: '../relative/file.pdf' });
     expect(body.code).toBe('INVALID_ARGUMENT');
     expect(body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-004 validate_clauses も見つからない相対パスは DOC_NOT_FOUND', async () => {
-    const { body } = await callError('validate_clauses', { file_path: 'relative/file.pdf' });
+    const { body } = await callError('validate_clauses', { filePath: 'relative/file.pdf' });
     expect(body.code).toBe('DOC_NOT_FOUND');
     expect(body.detail?.reason).toBe('NOT_FOUND_IN_LOCATIONS');
   });
 
   for (const tool of TOOLS) {
     it(`SPEC-VERIFY-COMMON-ERRORS-004 7 ツールとも存在しないパスは DOC_NOT_FOUND（${tool}）`, async () => {
-      const { isError, body } = await callError(tool, { file_path: files.missing });
+      const { isError, body } = await callError(tool, { filePath: files.missing });
       expect(isError).toBe(true);
       expectShape(body);
       expect(body.code).toBe('DOC_NOT_FOUND');
@@ -219,13 +219,13 @@ describe('SPEC-VERIFY-COMMON-ERRORS-004 7 ツールは同じパスの失敗に�
 describe('SPEC-VERIFY-COMMON-ERRORS-005 retryable は code ごとに 1 つの値にする', () => {
   it('SPEC-VERIFY-COMMON-ERRORS-005 引数の誤りは再試行できる', async () => {
     const { body } = await callError('identify_conformance', {
-      file_path: '/no-such-root/file.pdf',
+      filePath: '/no-such-root/file.pdf',
     });
     expect(body.retryable).toBe(true);
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-005 文書の所見は再試行できない', async () => {
-    const { body } = await callError('identify_conformance', { file_path: files.notPdf });
+    const { body } = await callError('identify_conformance', { filePath: files.notPdf });
     expect(body.retryable).toBe(false);
   });
 

@@ -24,8 +24,8 @@ export function registerDetectPadesLevel(server: McpServer): void {
 Detection is structural: B-B (CAdES signature), B-T (+ RFC 3161 signature timestamp), B-LT (+ DSS with validation data), B-LTA (+ document timestamp). Legacy adbe.pkcs7.detached signatures are reported as non-PAdES.
 
 Args:
-  - file_path (string): Path to a local PDF file (absolute, or relative to the input / output folders)
-  - response_format ('markdown' | 'json'): Output format (default: 'markdown')
+  - filePath (string): Path to a local PDF file (absolute, or relative to the input / output folders)
+  - responseFormat ('markdown' | 'json'): Output format (default: 'markdown')
 
 Returns:
   An object of the form { scope, levels: [...] }. The top level changed from an array to an object in v0.21.0 - read .levels for the list.
@@ -51,7 +51,7 @@ Examples:
     },
     async (params: PdfToolInput) => {
       try {
-        const parsed = await parsePdf(params.file_path);
+        const parsed = await parsePdf(params.filePath);
         // 🔴 0.21.0 で最上位を配列から辞書にした（verify_signatures と同じ理由）。
         // v0.29.0 (#18): list capped at MAX_SIGNATURES (document timestamps are
         // not listed by this tool, so the cap is applied to the listed levels)
@@ -62,8 +62,8 @@ Examples:
           levelsTruncated: capped.truncated,
         };
         const text = renderBody(
-          params.response_format === ResponseFormat.JSON,
-          params.file_path,
+          params.responseFormat === ResponseFormat.JSON,
+          params.filePath,
           result,
           () => formatPadesReports(result),
         );

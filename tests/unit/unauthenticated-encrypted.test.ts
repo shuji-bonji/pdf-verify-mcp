@@ -75,7 +75,7 @@ describeQpdf(
   () => {
     it('SPEC-VERIFY-VALIDATE-CONFORMANCE-016 native エンジンでも ENCRYPTED_PDF', async () => {
       const { isError, body } = await call('validate_conformance', {
-        file_path: files.locked,
+        filePath: files.locked,
         flavour: 'pdfa-2b',
         engine: 'native',
       });
@@ -84,13 +84,13 @@ describeQpdf(
       expect(body.retryable).toBe(true);
       const actions = body.next_actions as { action: string; example?: Record<string, unknown> }[];
       expect(actions[0].action).toBe('validate_conformance');
-      expect(actions[0].example).toMatchObject({ file_path: files.locked });
+      expect(actions[0].example).toMatchObject({ filePath: files.locked });
       expect(actions[0].example).toHaveProperty('password');
     });
 
     it('SPEC-VERIFY-VALIDATE-CONFORMANCE-016 flavour を省いても ENCRYPTED_PDF', async () => {
       const { isError, body } = await call('validate_conformance', {
-        file_path: files.locked,
+        filePath: files.locked,
         engine: 'native',
       });
       expect(isError).toBe(true);
@@ -99,11 +99,11 @@ describeQpdf(
 
     it('SPEC-VERIFY-VALIDATE-CONFORMANCE-016 password を渡せば判定する', async () => {
       const { isError, body } = await call('validate_conformance', {
-        file_path: files.locked,
+        filePath: files.locked,
         flavour: 'pdfa-2b',
         engine: 'native',
         password: 'secret',
-        response_format: 'json',
+        responseFormat: 'json',
       });
       expect(isError).toBe(false);
       expect((body.scope as Body).authenticated).toBe(true);
@@ -118,8 +118,8 @@ describeQpdf(
   () => {
     it('SPEC-VERIFY-VERIFY-SIGNATURES-001 利用者パスワード付きの文書', async () => {
       const { isError, body } = await call('verify_signatures', {
-        file_path: files.locked,
-        response_format: 'json',
+        filePath: files.locked,
+        responseFormat: 'json',
       });
       expect(isError).toBe(false);
       expect(body.signatures).toBeNull();
@@ -129,8 +129,8 @@ describeQpdf(
 
     it('SPEC-VERIFY-VERIFY-SIGNATURES-001 markdown で No signatures と書かない', async () => {
       const { text } = await call('verify_signatures', {
-        file_path: files.locked,
-        response_format: 'markdown',
+        filePath: files.locked,
+        responseFormat: 'markdown',
       });
       expect(text).not.toMatch(/No signature/i);
       expect(text).toMatch(/could not be looked for/);
@@ -138,8 +138,8 @@ describeQpdf(
 
     it('SPEC-VERIFY-VERIFY-SIGNATURES-001 暗号化されていない無署名の文書は空の一覧', async () => {
       const { body } = await call('verify_signatures', {
-        file_path: files.plainUnsigned,
-        response_format: 'json',
+        filePath: files.plainUnsigned,
+        responseFormat: 'json',
       });
       expect(body.signatures).toEqual([]);
       expect(body).not.toHaveProperty('note');
@@ -152,9 +152,9 @@ describeQpdf(
   () => {
     it('SPEC-VERIFY-EVALUATE-POLICY-001 利用者パスワード付きの文書', async () => {
       const { isError, body } = await call('evaluate_policy', {
-        file_path: files.locked,
+        filePath: files.locked,
         profile: 'general',
-        response_format: 'json',
+        responseFormat: 'json',
       });
       expect(isError).toBe(false);
       const facts = body.facts as Body;
@@ -166,10 +166,10 @@ describeQpdf(
 
     it('SPEC-VERIFY-EVALUATE-POLICY-001 password を渡せば数える', async () => {
       const { body } = await call('evaluate_policy', {
-        file_path: files.locked,
+        filePath: files.locked,
         profile: 'general',
         password: 'secret',
-        response_format: 'json',
+        responseFormat: 'json',
       });
       const facts = body.facts as Body;
       expect(Number.isInteger(facts.signatureCount)).toBe(true);
@@ -185,9 +185,9 @@ describeQpdf(
 
     it('SPEC-VERIFY-EVALUATE-POLICY-002 探せなかった文書に No signatures を言わない', async () => {
       const { body } = await call('evaluate_policy', {
-        file_path: files.locked,
+        filePath: files.locked,
         profile: 'general',
-        response_format: 'json',
+        responseFormat: 'json',
       });
       expect(ruleIds(body)).not.toContain('POL-CAUTION-UNSIGNED');
       expect(ruleIds(body)).toContain('POL-REVIEW-SIGNATURES-NOT-READ');
@@ -196,9 +196,9 @@ describeQpdf(
 
     it('SPEC-VERIFY-EVALUATE-POLICY-002 署名を要する profile でも同じ', async () => {
       const { body } = await call('evaluate_policy', {
-        file_path: files.locked,
+        filePath: files.locked,
         profile: 'contract',
-        response_format: 'json',
+        responseFormat: 'json',
       });
       expect(ruleIds(body)).not.toContain('POL-REVIEW-UNSIGNED-REQUIRED');
       expect(ruleIds(body)).toContain('POL-REVIEW-SIGNATURES-NOT-READ');
@@ -206,9 +206,9 @@ describeQpdf(
 
     it('SPEC-VERIFY-EVALUATE-POLICY-002 読めた無署名の文書は今までどおり', async () => {
       const { body } = await call('evaluate_policy', {
-        file_path: files.plainUnsigned,
+        filePath: files.plainUnsigned,
         profile: 'general',
-        response_format: 'json',
+        responseFormat: 'json',
       });
       expect(ruleIds(body)).toContain('POL-CAUTION-UNSIGNED');
       expect(ruleIds(body)).not.toContain('POL-REVIEW-SIGNATURES-NOT-READ');
@@ -219,8 +219,8 @@ describeQpdf(
 describeQpdf('SPEC-VERIFY-COMMON-OUTPUT-003 鍵を導けない文書では、署名の数を null にする', () => {
   it('SPEC-VERIFY-COMMON-OUTPUT-003 verify_integrity の数', async () => {
     const { isError, body } = await call('verify_integrity', {
-      file_path: files.locked,
-      response_format: 'json',
+      filePath: files.locked,
+      responseFormat: 'json',
     });
     expect(isError).toBe(false);
     expect(body.signatureCount).toBeNull();

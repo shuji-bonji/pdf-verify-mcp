@@ -2,6 +2,43 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.38.0] - proposed
+
+Version proposed: 0.38.0 (minor). Every tool. Added the capability `argument-names` with
+`SPEC-VERIFY-ARGUMENT-NAMES-001` to `-004`, and changed the argument names in the requirements of
+`common-output`, `locations` and `verify-signatures`. OpenSpec change `camel-case-arguments`
+(#52, pdf-agent-stack#75).
+
+### Changed
+
+- **Argument names are camelCase** (pdf-agent-stack#75): `file_path` → `filePath`,
+  `response_format` → `responseFormat`, `check_revocation` → `checkRevocation`,
+  `revocation_freshness` → `revocationFreshness`. One-word arguments are unchanged. `tools/list`
+  shows only the new names.
+  - Why: the family servers used different styles for argument names (pdf-writer-mcp camelCase,
+    this server and pdf-reader-mcp snake_case). pdf-reader-mcp makes the same change in 0.39.0.
+  - Error details (`detail.argument`) and the keys of `next_actions[].example` now name the new
+    arguments, also when the call used an old name.
+  - Not changed: the field `file_path` at the top of every JSON response
+    (`SPEC-VERIFY-COMMON-OUTPUT-001`). Response field names will be handled together with the
+    family's naming rule.
+
+### Deprecated
+
+- **The old names are still accepted in 0.38.0 and will be rejected from 0.39.0.**
+  - A call that uses only old names is treated as if the new names were given. The first content
+    item is unchanged; one text item is appended at the end of `content` naming the old and new
+    names and the version that rejects the old ones, and one line with the tool name and the old
+    names is written to stderr.
+  - When a new name and its old name are both given with the same value, the call is accepted the
+    same way. With different values the call is refused before the file is opened:
+    `INVALID_ARGUMENT` (`retryable: true`) with `detail.reason: "CONFLICTING_ARGUMENTS"`,
+    `detail.argument` (the new name) and `detail.legacyArgument` (the old name).
+  - The tool schemas reject unknown keys and the MCP SDK validates arguments before calling the
+    handler, so the old names are moved to the new ones inside the schema's validation step
+    (`src/tools/legacy-arguments.ts`, the same as pdf-reader-mcp); the JSON Schema shown by
+    `tools/list` is the original one.
+
 ## [0.37.0] - proposed
 
 Version decided by the maintainer: 0.37.0 (`package.json` still says 0.36.2). The size limit and

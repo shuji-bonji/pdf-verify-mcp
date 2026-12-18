@@ -120,13 +120,13 @@ afterEach(() => setLimit(saved));
 describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変えられ、FILE_TOO_LARGE は大きさと上限と変え方を書く', () => {
   it('対照: 設定が無いとき、1.2 MiB の文書は判定できる', async () => {
     setLimit(undefined);
-    const res = await call('verify_signatures', { file_path: files.big, response_format: 'json' });
+    const res = await call('verify_signatures', { filePath: files.big, responseFormat: 'json' });
     expect(res.isError, res.text).toBe(false);
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-006 上限を超えるファイルは、大きさと上限をバイト数で書く', async () => {
     setLimit('1');
-    const res = await call('verify_signatures', { file_path: files.big, response_format: 'json' });
+    const res = await call('verify_signatures', { filePath: files.big, responseFormat: 'json' });
     expect(res.isError).toBe(true);
     expect(res.body.code).toBe('FILE_TOO_LARGE');
     expect(res.body.retryable).toBe(true);
@@ -143,7 +143,7 @@ describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変�
   it('SPEC-VERIFY-COMMON-ERRORS-006 上限を 1 バイトだけ超えるファイルでも、文の中の大きさと上限は別の数になる', async () => {
     expect((await stat(files.oneOver)).size).toBe(1_048_577);
     setLimit('1');
-    const res = await call('verify_signatures', { file_path: files.oneOver });
+    const res = await call('verify_signatures', { filePath: files.oneOver });
     expect(res.body.code).toBe('FILE_TOO_LARGE');
     expect(res.body.error).toContain('1,048,577 bytes');
     expect(res.body.error).toContain('1,048,576 bytes');
@@ -156,16 +156,16 @@ describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変�
     ]);
 
     // 対照: ちょうど上限の大きさのファイルは断らない
-    const ok = await call('verify_signatures', { file_path: files.exact });
+    const ok = await call('verify_signatures', { filePath: files.exact });
     expect(ok.isError, ok.text).toBe(false);
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-006 案内された値にすると同じファイルを判定できる', async () => {
     setLimit('1');
-    const refused = await call('verify_signatures', { file_path: files.big });
+    const refused = await call('verify_signatures', { filePath: files.big });
     const env = refused.body.next_actions[0].example.env;
     setLimit(env.PDF_VERIFY_MAX_FILE_SIZE_MB);
-    const res = await call('verify_signatures', { file_path: files.big });
+    const res = await call('verify_signatures', { filePath: files.big });
     expect(res.body?.code).not.toBe('FILE_TOO_LARGE');
     expect(res.isError, res.text).toBe(false);
   });
@@ -173,7 +173,7 @@ describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変�
   it('SPEC-VERIFY-COMMON-ERRORS-006 7 ツールが同じ上限で断る', async () => {
     setLimit('1');
     for (const tool of TOOLS) {
-      const res = await call(tool, { file_path: files.big });
+      const res = await call(tool, { filePath: files.big });
       expect(res.body.code, tool).toBe('FILE_TOO_LARGE');
       expect(res.body.detail.limitBytes, tool).toBe(1048576);
     }
@@ -195,7 +195,7 @@ describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変�
 describe('SPEC-VERIFY-COMMON-ERRORS-005 retryable は code ごとに 1 つの値にする', () => {
   it('SPEC-VERIFY-COMMON-ERRORS-005 大きさの上限は環境変数で変えられるので再試行できる', async () => {
     setLimit('1');
-    const res = await call('identify_conformance', { file_path: files.big });
+    const res = await call('identify_conformance', { filePath: files.big });
     expect(res.body.code).toBe('FILE_TOO_LARGE');
     expect(res.body.retryable).toBe(true);
   });

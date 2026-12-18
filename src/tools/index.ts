@@ -7,13 +7,14 @@ import { handleStructuredError } from '../utils/error-handler.js';
 import { registerDetectPadesLevel } from './detect-pades-level.js';
 import { registerEvaluatePolicy } from './evaluate-policy.js';
 import { registerIdentifyConformance } from './identify-conformance.js';
+import { acceptingLegacyNames } from './legacy-arguments.js';
 import { registerValidateClauses } from './validate-clauses.js';
 import { registerValidateConformance } from './validate-conformance.js';
 import { registerVerifyIntegrity } from './verify-integrity.js';
 import { registerVerifySignatures } from './verify-signatures.js';
 
 /**
- * ツールの入口で `file_path` を読んでよい場所の中の絶対パスに直す（0.36.0）。
+ * ツールの入口で `filePath` を読んでよい場所の中の絶対パスに直す（0.36.0）。
  *
  * 相対パスは `PDF_INPUT_DIRS`・`PDF_OUTPUT_DIR` を基準に解決し、絶対パスは場所の中に
  * あるかを確かめる。外なら、ツールの処理に入らずに誤りを返す。7 ツールすべてが
@@ -25,9 +26,9 @@ function withLocations(server: McpServer): McpServer {
   (server as any).registerTool = (name: string, config: unknown, handler: any) =>
     // biome-ignore lint/suspicious/noExplicitAny: 同上
     (register as any)(name, config, async (args: Record<string, unknown>, extra: unknown) => {
-      if (typeof args?.file_path === 'string') {
+      if (typeof args?.filePath === 'string') {
         try {
-          args = { ...args, file_path: resolveReadPath('file_path', args.file_path) };
+          args = { ...args, filePath: resolveReadPath('filePath', args.filePath) };
         } catch (error) {
           const body = handleStructuredError(error);
           return {
@@ -42,7 +43,8 @@ function withLocations(server: McpServer): McpServer {
 }
 
 export function registerAllTools(target: McpServer): void {
-  const server = withLocations(target);
+  // 旧名の受け付け（0.38.0）がパスの解決より先に動く
+  const server = withLocations(acceptingLegacyNames(target));
   registerVerifySignatures(server);
   registerVerifyIntegrity(server);
   registerDetectPadesLevel(server);

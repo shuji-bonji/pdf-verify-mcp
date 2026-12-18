@@ -50,7 +50,7 @@ const EvaluatePolicySchema = z
       .describe(
         'Judgment profile: "general" (default thresholds), "contract" (signature required, identity-focused), "financial" (long-term preservation checks), "legal", "medical" (most conservative; caution escalates to review), "government" (long-term checks, unsigned tolerated).',
       ),
-    check_revocation: z
+    checkRevocation: z
       .enum(RevocationMode)
       .default(RevocationMode.EMBEDDED)
       .describe(
@@ -67,11 +67,11 @@ const EvaluatePolicySchema = z
   .strict();
 
 type EvaluatePolicyInput = {
-  file_path: string;
-  response_format: ResponseFormat;
+  filePath: string;
+  responseFormat: ResponseFormat;
   profile: PolicyProfileId;
-  check_revocation: RevocationMode;
-  revocation_freshness: number;
+  checkRevocation: RevocationMode;
+  revocationFreshness: number;
   password?: string;
 };
 
@@ -85,11 +85,11 @@ export function registerEvaluatePolicy(server: McpServer): void {
 Runs verify_signatures, verify_integrity and detect_pades_level internally (plus validate_conformance for long-term-preservation profiles) and folds the facts through a fixed rule table — the same facts and profile always yield the same verdict. The verdict is decided entirely by code; use the returned firedRules/advisories to explain the outcome, never to override it. It judges authenticity and integrity only, never the truth of the document's content.
 
 Args:
-  - file_path (string): Path to a local PDF file (absolute, or relative to the input / output folders)
-  - response_format ('markdown' | 'json'): Output format (default: 'markdown')
+  - filePath (string): Path to a local PDF file (absolute, or relative to the input / output folders)
+  - responseFormat ('markdown' | 'json'): Output format (default: 'markdown')
   - profile ('general' | 'contract' | 'financial' | 'legal' | 'medical' | 'government'): Judgment profile (default: 'general')
-  - check_revocation ('none' | 'embedded' | 'online'): Revocation mode (default: 'embedded')
-  - revocation_freshness (integer seconds, default 86400): How long before the validation time a CRL / OCSP response may have been issued and still count as "good"
+  - checkRevocation ('none' | 'embedded' | 'online'): Revocation mode (default: 'embedded')
+  - revocationFreshness (integer seconds, default 86400): How long before the validation time a CRL / OCSP response may have been issued and still count as "good"
   - password (string, optional): Password for an encrypted PDF
 
 Trust anchors and trusted OCSP responders are not tool arguments (removed in 0.36.0): the user sets them when starting the server, in PDF_VERIFY_TRUST_ANCHORS / PDF_VERIFY_TRUSTED_OCSP_RESPONDERS or "trustAnchors" / "trustedOcspResponders" in ~/.config/pdf-agent-stack/config.json. Online revocation checks connect only to public addresses unless the host is listed in PDF_VERIFY_PRIVATE_HOSTS (or "privateHosts" in the config file).
@@ -116,18 +116,18 @@ Examples:
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
-        // check_revocation='online' may reach OCSP/CRL endpoints (v0.29.0, #19)
+        // checkRevocation='online' may reach OCSP/CRL endpoints (v0.29.0, #19)
         openWorldHint: true,
       },
     },
     async (params: EvaluatePolicyInput) => {
       try {
-        const parsed = await parsePdf(params.file_path, { password: params.password });
+        const parsed = await parsePdf(params.filePath, { password: params.password });
         const profile = POLICY_PROFILES[params.profile];
 
         const signatures = await verifySignatures(parsed, {
-          revocationMode: params.check_revocation,
-          revocationFreshnessSeconds: params.revocation_freshness,
+          revocationMode: params.checkRevocation,
+          revocationFreshnessSeconds: params.revocationFreshness,
         });
         const integrity = await analyzeIntegrity(parsed);
         const pades = await detectPadesLevels(parsed);
@@ -140,7 +140,7 @@ Examples:
             // auto-routed to accessibility validation — force the PDF/A
             // baseline unless the document declares a PDF/A flavour itself.
             const declaresPdfa = extractPdfaId(parsed.xmpMetadata) !== null;
-            conformance = await validateConformance(parsed, params.file_path, {
+            conformance = await validateConformance(parsed, params.filePath, {
               engine: ValidationEngine.AUTO,
               password: params.password,
               ...(declaresPdfa ? {} : { flavour: 'pdfa-2b' }),
@@ -228,8 +228,8 @@ Examples:
         };
 
         const text = renderBody(
-          params.response_format === ResponseFormat.JSON,
-          params.file_path,
+          params.responseFormat === ResponseFormat.JSON,
+          params.filePath,
           report,
           () => formatPolicyReport(report),
         );

@@ -72,7 +72,7 @@ export interface TrustResult {
   certificatePath: string[] | null;
   /**
    * Revocation status of each intermediate CA in the path (v0.28.0).
-   * `null` when not checked (no path, or check_revocation is "none").
+   * `null` when not checked (no path, or checkRevocation is "none").
    */
   chainRevocation: ChainRevocationEntry[] | null;
 }

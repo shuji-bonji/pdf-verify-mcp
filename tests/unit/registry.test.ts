@@ -28,46 +28,46 @@ import { buildServer } from '../../src/server.js';
 
 /** ツール名 -> 必須フィールド。いま公開しているとおり。 */
 const EXPECTED_REQUIRED: Record<string, string[]> = {
-  verify_signatures: ['file_path'],
-  verify_integrity: ['file_path'],
-  detect_pades_level: ['file_path'],
-  identify_conformance: ['file_path'],
-  validate_conformance: ['file_path'],
-  validate_clauses: ['file_path'],
-  evaluate_policy: ['file_path'],
+  verify_signatures: ['filePath'],
+  verify_integrity: ['filePath'],
+  detect_pades_level: ['filePath'],
+  identify_conformance: ['filePath'],
+  validate_conformance: ['filePath'],
+  validate_clauses: ['filePath'],
+  evaluate_policy: ['filePath'],
 };
 
 /** ツール名 -> 受け付ける引数の全部。黙って落ちた引数を捕まえる。 */
 const EXPECTED_PROPERTIES: Record<string, string[]> = {
   verify_signatures: [
-    'file_path',
-    'response_format',
-    'check_revocation',
-    'revocation_freshness',
+    'filePath',
+    'responseFormat',
+    'checkRevocation',
+    'revocationFreshness',
     'password',
   ],
-  verify_integrity: ['file_path', 'response_format'],
-  detect_pades_level: ['file_path', 'response_format'],
-  identify_conformance: ['file_path', 'response_format'],
-  validate_conformance: ['file_path', 'response_format', 'flavour', 'engine', 'password'],
-  validate_clauses: ['file_path', 'response_format', 'domains', 'given'],
+  verify_integrity: ['filePath', 'responseFormat'],
+  detect_pades_level: ['filePath', 'responseFormat'],
+  identify_conformance: ['filePath', 'responseFormat'],
+  validate_conformance: ['filePath', 'responseFormat', 'flavour', 'engine', 'password'],
+  validate_clauses: ['filePath', 'responseFormat', 'domains', 'given'],
   evaluate_policy: [
-    'file_path',
-    'response_format',
+    'filePath',
+    'responseFormat',
     'profile',
-    'check_revocation',
-    'revocation_freshness',
+    'checkRevocation',
+    'revocationFreshness',
     'password',
   ],
 };
 
 /**
- * ネットワークに出る可能性があるのは `check_revocation` を受け取るツール
+ * ネットワークに出る可能性があるのは `checkRevocation` を受け取るツール
  * （'online' で OCSP / CRL / AIA に問い合わせる）。手書きの表ではなく引数の有無から
  * 導く —— #19 で evaluate_policy の表が実装と食い違っていた。
  */
 const openWorldExpected = (tool: ListedTool): boolean =>
-  Object.hasOwn(tool.inputSchema.properties ?? {}, 'check_revocation');
+  Object.hasOwn(tool.inputSchema.properties ?? {}, 'checkRevocation');
 
 interface ListedTool {
   name: string;
@@ -170,7 +170,7 @@ describe('入力検証の境界', () => {
 
     const res = await client.callTool({
       name: 'verify_integrity',
-      arguments: { file_path: '/nonexistent.pdf', no_such_arg: 'x' },
+      arguments: { filePath: '/nonexistent.pdf', no_such_arg: 'x' },
     });
 
     expect(res.isError).toBe(true);

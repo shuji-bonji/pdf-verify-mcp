@@ -100,7 +100,7 @@ This server reads **only PDFs inside the folders you set**. Since 0.36.0 this se
 - **Input folders** (`PDF_INPUT_DIRS` / `inputDirs`): where the PDFs you want to check are. The servers only read them.
 - **Output folder** (`PDF_OUTPUT_DIR` / `outputDir`): where pdf-writer-mcp writes its results. This server can read it too, so a PDF that pdf-writer-mcp just made can be verified by name.
 
-`file_path` may be absolute or relative:
+`filePath` may be absolute or relative:
 
 - **Absolute:** the real path (symbolic links resolved) must be inside one of the folders above. Otherwise the call is refused with `INVALID_ARGUMENT` (`detail.reason: "OUTSIDE_LOCATIONS"`) before the file is opened (its existence is not checked either).
 - **Relative** (for example `contracts/2026/signed.pdf`): it is looked up in each input folder and in the output folder. One match is read, and the response's `file_path` shows the absolute path that was read. Several matches are refused with `detail.reason: "AMBIGUOUS_PATH"` and the candidates in `detail.candidates`. No match returns `DOC_NOT_FOUND` (`detail.reason: "NOT_FOUND_IN_LOCATIONS"`). A relative path with `..` is refused.
@@ -129,7 +129,7 @@ Values that decide locations and trust are set by whoever starts the server, not
 - **When neither folder is set:** the server starts, prints a prominent notice on stderr, puts `IMPORTANT — NOT CONFIGURED` at the top of `instructions`, and refuses every call (`detail.reason: "LOCATIONS_NOT_SET"`).
 - **`allowedDirs` of pdf-writer-mcp 0.34.0 is no longer read.** Move its folders to `inputDirs` and `outputDir`. While it is still set, the server prints a warning on stderr.
 - The `trust_anchors` and `trusted_ocsp_responders` arguments of 0.35.1 and earlier are removed. Passing them is an argument error.
-- `check_revocation: "online"` does not connect to non-public addresses (loopback, private networks, link-local, cloud metadata and so on). The result for that endpoint becomes `unknown` and `detail` says why. List internal OCSP / CRL hosts in `privateHosts`.
+- `checkRevocation: "online"` does not connect to non-public addresses (loopback, private networks, link-local, cloud metadata and so on). The result for that endpoint becomes `unknown` and `detail` says why. List internal OCSP / CRL hosts in `privateHosts`.
 - Out of scope: swapping a symbolic link between the check and the read (an attacker who can run processes on the same machine).
 
 Why: tools are called by an LLM, and instructions inside a document it reads can steer the arguments. Up to 0.35.1, a certificate passed as an argument became a trust anchor, so an attacker's signature could be reported as trusted; URLs written in the PDF's certificates were contacted without any check; and `file_path` accepted any path.
@@ -138,7 +138,7 @@ Why: tools are called by an LLM, and instructions inside a document it reads can
 
 Configure trust anchors (`PDF_VERIFY_TRUST_ANCHORS` or `trustAnchors` in the config file; see the section above) to evaluate the signer's chain: results are `trusted` / `untrusted` / `not_evaluated` with the certificate path. The validation time is a verified signature timestamp, else the earliest document timestamp covering the signature, else the current time (v0.27.0); the CMS `signingTime` attribute is written by the signer and is not used. The chosen time is reported as `validationTime`.
 
-`check_revocation` controls revocation checking: `embedded` (default — OCSP/CRL data in the DSS, CMS `SignedData.crls`, or the CMS signed attribute `adbe-revocationInfoArchival`; reported as `revocation.origin`), `online` (additionally query OCSP responders and CRL distribution points over HTTP), or `none` (`revocation.status: not_checked`). CRLs and OCSP responses whose signatures cannot be verified, whose `nextUpdate` is before the validation time, or whose `thisUpdate` is more than `revocation_freshness` seconds (default 86400) before it give `unknown` (v0.28.0). To trust an OCSP responder issued by another CA, list its certificate in `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` or `trustedOcspResponders` in the config file. Each intermediate CA's result is reported in `trust.chainRevocation`. A revoked signer certificate gives `revoked_after_validation_time` (verdict unchanged) when a timestamp proves the signature predates the revocation; otherwise `revoked` with verdict `indeterminate`. In online mode, missing issuer certificates are fetched via AIA caIssuers to complete the chain (v0.4). When anchors are provided, TSA certificate chains of RFC 3161 timestamps are evaluated too (`tsaTrust`).
+`checkRevocation` controls revocation checking: `embedded` (default — OCSP/CRL data in the DSS, CMS `SignedData.crls`, or the CMS signed attribute `adbe-revocationInfoArchival`; reported as `revocation.origin`), `online` (additionally query OCSP responders and CRL distribution points over HTTP), or `none` (`revocation.status: not_checked`). CRLs and OCSP responses whose signatures cannot be verified, whose `nextUpdate` is before the validation time, or whose `thisUpdate` is more than `revocationFreshness` seconds (default 86400) before it give `unknown` (v0.28.0). To trust an OCSP responder issued by another CA, list its certificate in `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` or `trustedOcspResponders` in the config file. Each intermediate CA's result is reported in `trust.chainRevocation`. A revoked signer certificate gives `revoked_after_validation_time` (verdict unchanged) when a timestamp proves the signature predates the revocation; otherwise `revoked` with verdict `indeterminate`. In online mode, missing issuer certificates are fetched via AIA caIssuers to complete the chain (v0.4). When anchors are provided, TSA certificate chains of RFC 3161 timestamps are evaluated too (`tsaTrust`).
 
 | Step | What is checked | Network |
 | --- | --- | --- |
@@ -240,6 +240,18 @@ A failed call returns `isError: true` with a JSON body in the PDF family shape. 
 **The legacy names are gone from 0.34.0.** Up to 0.32.x the body was `{ error: true, code, message, suggestion }` with the codes `FILE_NOT_FOUND`, `PARSE_FAILED`, `MISSING_PATH`, `RELATIVE_PATH`, `NOT_A_FILE` and `INVALID_FLAVOUR`. 0.33.x, the transition release, also returned `detail.legacyCode`, `message` and `suggestion`; 0.34.0 removed them. Read `error` instead of `message`, `hint` instead of `suggestion`, and `code` (with `detail.reason` for `INVALID_ARGUMENT`) instead of the old code: `FILE_NOT_FOUND` → `DOC_NOT_FOUND`, `PARSE_FAILED` → `INVALID_PDF`, `MISSING_PATH` / `RELATIVE_PATH` / `NOT_A_FILE` / `INVALID_FLAVOUR` → `INVALID_ARGUMENT`.
 
 Input that the MCP SDK rejects before the handler runs (for example a key the schema does not declare) keeps the SDK's own message.
+
+## Argument names (camelCase since 0.38.0)
+
+Since 0.38.0 the four snake_case arguments are camelCase, the same as pdf-writer-mcp and pdf-reader-mcp 0.39.0: `file_path` → `filePath`, `response_format` → `responseFormat`, `check_revocation` → `checkRevocation`, `revocation_freshness` → `revocationFreshness`. One-word arguments (`password`, `policy`, `flavour` …) are unchanged. `tools/list` shows only the new names. **The field `file_path` at the top of every JSON response is not renamed** in 0.38.0.
+
+**0.38.0 still accepts the old names**, so existing prompts and skills keep working:
+
+- A call that uses an old name gets the same result, plus one extra text item at the end of `content` that names the old and new names and says that the old names will be rejected from 0.39.0. The server also writes one line to stderr with the tool name and the old names.
+- When both the new name and the old name are given with the same value, the call is accepted the same way. With different values the call is refused before the file is opened: `INVALID_ARGUMENT` with `detail.reason: "CONFLICTING_ARGUMENTS"`, `detail.argument` (the new name) and `detail.legacyArgument` (the old name).
+- Error details (`detail.argument`) and the keys of `next_actions[].example` always use the new names, even when the call used an old one.
+
+**0.39.0 will reject the old names.** Rename them in prompts, skills and scripts before upgrading.
 
 ## Installation
 

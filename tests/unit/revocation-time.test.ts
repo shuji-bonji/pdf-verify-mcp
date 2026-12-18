@@ -57,7 +57,7 @@ async function verifyOne(pdf: Uint8Array, opts: Parameters<typeof verifySignatur
   return report;
 }
 
-describe('#14 check_revocation none', () => {
+describe('#14 checkRevocation none', () => {
   it('reports not_checked instead of null', async () => {
     const report = await verifyOne(await createSignedPdf(leaf), {
       revocationMode: RevocationMode.NONE,

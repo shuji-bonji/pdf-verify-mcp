@@ -416,7 +416,7 @@ export async function verifySignatures(
           revocationTime: null,
           thisUpdate: null,
           nextUpdate: null,
-          detail: 'check_revocation is "none"',
+          detail: 'checkRevocation is "none"',
         };
       } else {
         report.revocation = await checkRevocation({

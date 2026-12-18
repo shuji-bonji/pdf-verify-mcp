@@ -64,7 +64,7 @@ async function call(tool: string, args: Record<string, unknown>): Promise<string
 }
 
 async function callJson(tool: string, filePath: string): Promise<Record<string, unknown>> {
-  const args: Record<string, unknown> = { file_path: filePath, response_format: 'json' };
+  const args: Record<string, unknown> = { filePath, responseFormat: 'json' };
   if (tool === 'validate_conformance') args.engine = 'native';
   return JSON.parse(await call(tool, args)) as Record<string, unknown>;
 }
@@ -80,8 +80,8 @@ describe('SPEC-VERIFY-COMMON-OUTPUT-001 成功の応答は受け取った file_p
 
   it('SPEC-VERIFY-COMMON-OUTPUT-001 markdown も file_path を書く', async () => {
     const text = await call('evaluate_policy', {
-      file_path: files.signed,
-      response_format: 'markdown',
+      filePath: files.signed,
+      responseFormat: 'markdown',
     });
     expect(text).toContain(`File: ${files.signed}`);
     // 見出しは先頭のまま

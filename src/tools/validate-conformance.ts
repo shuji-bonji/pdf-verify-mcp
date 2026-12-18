@@ -37,8 +37,8 @@ const ValidateConformanceSchema = z
   .strict();
 
 type ValidateConformanceInput = {
-  file_path: string;
-  response_format: ResponseFormat;
+  filePath: string;
+  responseFormat: ResponseFormat;
   flavour?: string;
   engine: ValidationEngine;
   password?: string;
@@ -56,8 +56,8 @@ Hybrid engine: when veraPDF is installed (PDF_VERIFY_VERAPDF env var or on PATH)
   - PDF/UA (${PDFUA_NATIVE_RULE_COUNT} rules): MarkInfo/Marked, StructTreeRoot, pdfuaid declaration, /Lang, DisplayDocTitle, document title, Figure /Alt, image tagging, heading hierarchy, table TH/TR, Link /Contents
 
 Args:
-  - file_path (string): Path to a local PDF file (absolute, or relative to the input / output folders)
-  - response_format ('markdown' | 'json'): Output format (default: 'markdown')
+  - filePath (string): Path to a local PDF file (absolute, or relative to the input / output folders)
+  - responseFormat ('markdown' | 'json'): Output format (default: 'markdown')
   - flavour (string, optional): e.g. "pdfa-2b", "pdfa-4", "pdfa-4f", "pdfua-1". Defaults to the XMP declaration (PDF/A wins when both are declared; fallback: pdfa-2b). PDF/A-4 has no A/B/U level, so there is no "pdfa-4b"
   - engine ('auto' | 'verapdf' | 'native'): Engine selection (default: 'auto')
   - password (string, optional): Password for an encrypted PDF. The document is decrypted first so the rules see real structures; permission-encrypted PDFs (empty user password) are decrypted automatically. PDF/A without a derivable key: ENCRYPTED_PDF with next_actions naming the password (v0.35.0) — not a list of violations for objects that were never read
@@ -87,15 +87,15 @@ Examples:
     },
     async (params: ValidateConformanceInput) => {
       try {
-        const parsed = await parsePdf(params.file_path, { password: params.password });
-        const report = await validateConformance(parsed, params.file_path, {
+        const parsed = await parsePdf(params.filePath, { password: params.password });
+        const report = await validateConformance(parsed, params.filePath, {
           flavour: params.flavour,
           engine: params.engine,
           password: params.password,
         });
         const text = renderBody(
-          params.response_format === ResponseFormat.JSON,
-          params.file_path,
+          params.responseFormat === ResponseFormat.JSON,
+          params.filePath,
           report,
           () => formatConformanceValidation(report),
         );

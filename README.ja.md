@@ -64,7 +64,7 @@ PDF の**真正性・準拠性検証**に特化した MCP サーバ — 電子�
 
 ## 応答の大きさ（v0.29.0）
 
-`response_format: "json"` の応答は、文字数では切りません。配列に件数の上限を掛け、切ったときは配列の隣に `{ returned, total }` を出します。`signatures` / `levels` は 32 件（`verify_signatures` は上限を超えた署名を検証しません。`evaluate_policy` は全署名を検証し、`facts.signatures` の一覧だけを切ります）、`revisions` は 32 件、`violations` / `results` は 200 件（`compliant`・`failedRules`・`violations`・`notDecided` の数は全件で数えます）。markdown の応答は 50,000 文字で切り、切ったことを本文に示します。
+`responseFormat: "json"` の応答は、文字数では切りません。配列に件数の上限を掛け、切ったときは配列の隣に `{ returned, total }` を出します。`signatures` / `levels` は 32 件（`verify_signatures` は上限を超えた署名を検証しません。`evaluate_policy` は全署名を検証し、`facts.signatures` の一覧だけを切ります）、`revisions` は 32 件、`violations` / `results` は 200 件（`compliant`・`failedRules`・`violations`・`notDecided` の数は全件で数えます）。markdown の応答は 50,000 文字で切り、切ったことを本文に示します。
 
 ## `evaluate_policy` の内容目録（v0.30.0）
 
@@ -94,7 +94,7 @@ NonEmbeddedFonts・DevDepGS_*。
 - **入力の置き場所**（`PDF_INPUT_DIRS`・`inputDirs`）: 確かめたい PDF を置くフォルダーです。サーバーは読むだけで、書き込みません。複数指定できます。
 - **出力先**（`PDF_OUTPUT_DIR`・`outputDir`）: pdf-writer-mcp が結果を書くフォルダーです。このサーバーも読めるので、pdf-writer-mcp が作った PDF をファイル名だけで検証できます。
 
-`file_path` には絶対パスと相対パスのどちらも渡せます。
+`filePath` には絶対パスと相対パスのどちらも渡せます。
 
 - **絶対パス:** シンボリックリンクを解いた実際のパスが、上のどちらかのフォルダーの中に無ければ、ファイルを開く前に（ファイルがあるかどうかも確かめずに）`INVALID_ARGUMENT`（`detail.reason: "OUTSIDE_LOCATIONS"`）で断ります。
 - **相対パス**（例: `contracts/2026/signed.pdf`）: 入力の置き場所と出力先のそれぞれを基準に探します。1 か所で見つかればそのファイルを読み、応答の `file_path` に実際に読んだ絶対パスを返します。2 か所以上で見つかったときは `detail.reason: "AMBIGUOUS_PATH"` で断り、候補を `detail.candidates` に返します。どこにも無ければ `DOC_NOT_FOUND`（`detail.reason: "NOT_FOUND_IN_LOCATIONS"`）を返します。`..` を含む相対パスは断ります。
@@ -123,7 +123,7 @@ NonEmbeddedFonts・DevDepGS_*。
 - **どちらのフォルダーも設定していないとき:** サーバーは起動しますが、標準エラーに目立つ告知を出し、`instructions` の先頭に `IMPORTANT — NOT CONFIGURED` を置き、すべての呼び出しを断ります（`detail.reason: "LOCATIONS_NOT_SET"`）
 - **pdf-writer-mcp 0.34.0 の `allowedDirs` は読みません。** そのフォルダーを `inputDirs` と `outputDir` に移してください。`allowedDirs` が残っている間は、起動時に標準エラーへ警告を出します
 - 0.35.1 までの `trust_anchors`・`trusted_ocsp_responders` 引数は削除しました。渡すと引数の誤りになります
-- `check_revocation: "online"` は、公開でないアドレス（ループバック・社内ネットワーク・リンクローカル・クラウドのメタデータなど）に接続しません。その接続先の失効確認の結果は `unknown` になり、`detail` に理由が出ます。社内 CA の OCSP・CRL を使うときは `privateHosts` に書いてください
+- `checkRevocation: "online"` は、公開でないアドレス（ループバック・社内ネットワーク・リンクローカル・クラウドのメタデータなど）に接続しません。その接続先の失効確認の結果は `unknown` になり、`detail` に理由が出ます。社内 CA の OCSP・CRL を使うときは `privateHosts` に書いてください
 - 対象外: 確かめてから読むまでの間にシンボリックリンクを差し替えること（同じマシンでプロセスを動かせる相手）
 
 理由: ツールを呼ぶのは LLM で、LLM が読んだ文書の中の指示が引数を左右しえます。0.35.1 までは、引数で渡した証明書が信頼アンカーになり、攻撃者の署名を「信頼できる」と判定させることができました。また、PDF の証明書に書かれた URL へ検査なしに接続し、`file_path` には任意のパスを渡せました。
@@ -132,7 +132,7 @@ NonEmbeddedFonts・DevDepGS_*。
 
 信頼アンカー（環境変数 `PDF_VERIFY_TRUST_ANCHORS` か設定ファイルの `trustAnchors`。上の節）を設定すると、署名者のチェーンを評価します。結果は `trusted` / `untrusted` / `not_evaluated` と証明書パスで報告されます。検証時刻は、検証できた署名タイムスタンプ、この署名を覆う文書タイムスタンプ、現在時刻の順に選びます（v0.27.0）。CMS の `signingTime` 属性は署名者が書く値なので使いません。選んだ時刻は `validationTime` に出ます。
 
-`check_revocation` で失効確認を制御します: `embedded`（デフォルト — DSS、CMS の `SignedData.crls`、CMS 署名属性 `adbe-revocationInfoArchival` の OCSP/CRL。置き場所は `revocation.origin`）、`online`（さらに OCSP レスポンダ・CRL 配布点へ HTTP 照会）、`none`（`revocation.status: not_checked`）。署名を検証できない CRL / OCSP 応答、`nextUpdate` が検証時刻より前のもの、`thisUpdate` が検証時刻より `revocation_freshness` 秒（既定 86400）以上前のものは `unknown` になります（v0.28.0）。発行 CA とは別の CA が発行した OCSP 応答者を信頼するときは、その証明書を `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` か設定ファイルの `trustedOcspResponders` に書きます。中間 CA ごとの失効確認の結果は `trust.chainRevocation` に出ます。署名者証明書が失効している場合、タイムスタンプが失効日時より前を証明していれば `revoked_after_validation_time`（verdict は変わりません）、それ以外は `revoked` で verdict は `indeterminate` です。online モードでは、発行者証明書が未同梱の場合に AIA caIssuers から取得してチェーンを補完します（v0.4）。アンカー指定時は RFC 3161 タイムスタンプの TSA 証明書チェーンも評価します（`tsaTrust`）。
+`checkRevocation` で失効確認を制御します: `embedded`（デフォルト — DSS、CMS の `SignedData.crls`、CMS 署名属性 `adbe-revocationInfoArchival` の OCSP/CRL。置き場所は `revocation.origin`）、`online`（さらに OCSP レスポンダ・CRL 配布点へ HTTP 照会）、`none`（`revocation.status: not_checked`）。署名を検証できない CRL / OCSP 応答、`nextUpdate` が検証時刻より前のもの、`thisUpdate` が検証時刻より `revocationFreshness` 秒（既定 86400）以上前のものは `unknown` になります（v0.28.0）。発行 CA とは別の CA が発行した OCSP 応答者を信頼するときは、その証明書を `PDF_VERIFY_TRUSTED_OCSP_RESPONDERS` か設定ファイルの `trustedOcspResponders` に書きます。中間 CA ごとの失効確認の結果は `trust.chainRevocation` に出ます。署名者証明書が失効している場合、タイムスタンプが失効日時より前を証明していれば `revoked_after_validation_time`（verdict は変わりません）、それ以外は `revoked` で verdict は `indeterminate` です。online モードでは、発行者証明書が未同梱の場合に AIA caIssuers から取得してチェーンを補完します（v0.4）。アンカー指定時は RFC 3161 タイムスタンプの TSA 証明書チェーンも評価します（`tsaTrust`）。
 
 | 段 | 確かめること | 通信 |
 | --- | --- | --- |
@@ -234,6 +234,18 @@ PDF/UA のネイティブ違反には `severity` が付きます。`error` の�
 **0.34.0 で旧い名前を外しました。** 0.32.x までの本文は `{ error: true, code, message, suggestion }` で、コードは `FILE_NOT_FOUND`・`PARSE_FAILED`・`MISSING_PATH`・`RELATIVE_PATH`・`NOT_A_FILE`・`INVALID_FLAVOUR` でした。移行の版の 0.33.x は `detail.legacyCode`・`message`・`suggestion` も返していましたが、0.34.0 で外しました。`message` の代わりに `error`、`suggestion` の代わりに `hint`、旧いコードの代わりに `code`（`INVALID_ARGUMENT` の細かい理由は `detail.reason`）を読んでください。対応は `FILE_NOT_FOUND` → `DOC_NOT_FOUND`、`PARSE_FAILED` → `INVALID_PDF`、`MISSING_PATH`・`RELATIVE_PATH`・`NOT_A_FILE`・`INVALID_FLAVOUR` → `INVALID_ARGUMENT` です。
 
 MCP SDK がハンドラより前に拒む入力（スキーマに無いキーなど）は、SDK の文言のまま返ります。
+
+## 引数の名前（0.38.0 から camelCase）
+
+0.38.0 から、snake_case だった 4 つの引数を、pdf-writer-mcp・pdf-reader-mcp 0.39.0 と同じ camelCase にしました: `file_path` → `filePath`、`response_format` → `responseFormat`、`check_revocation` → `checkRevocation`、`revocation_freshness` → `revocationFreshness`。1 語の引数（`password`・`policy`・`flavour` など）は変わりません。`tools/list` には新しい名前だけが出ます。**JSON の応答の最初の項目 `file_path` は、0.38.0 では変えていません。**
+
+**0.38.0 は旧名も受け付けます。** これまでのプロンプトや Skill はそのまま動きます。
+
+- 旧名で呼ぶと、結果は新しい名前で呼んだときと同じで、`content` の最後に text の項目が 1 つ増えます。その項目には旧名と新しい名前と、0.39.0 から旧名を受け付けないことを英語で書きます。stderr にも、ツール名と旧名を 1 行で書きます。
+- 新しい名前と旧名を同じ値で両方渡したときも、同じように受け付けます。違う値を渡したときは、ファイルを開かずに `INVALID_ARGUMENT` で断り、`detail.reason` に `"CONFLICTING_ARGUMENTS"`、`detail.argument` に新しい名前、`detail.legacyArgument` に旧名を書きます。
+- エラーの `detail.argument` と `next_actions[].example` のキーには、旧名で呼ばれたときも新しい名前を書きます。
+
+**0.39.0 では旧名を断ります。** 版を上げる前に、プロンプト・Skill・スクリプトの引数の名前を書き換えてください。
 
 ## インストール
 

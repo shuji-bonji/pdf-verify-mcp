@@ -15,7 +15,7 @@ import { formatSignatureReports, renderBody } from '../utils/formatter.js';
 const VerifySignaturesSchema = z
   .object({
     ...PdfToolInputShape,
-    check_revocation: z
+    checkRevocation: z
       .enum(RevocationMode)
       .default(RevocationMode.EMBEDDED)
       .describe(
@@ -32,10 +32,10 @@ const VerifySignaturesSchema = z
   .strict();
 
 type VerifySignaturesInput = {
-  file_path: string;
-  response_format: ResponseFormat;
-  check_revocation: RevocationMode;
-  revocation_freshness: number;
+  filePath: string;
+  responseFormat: ResponseFormat;
+  checkRevocation: RevocationMode;
+  revocationFreshness: number;
   password?: string;
 };
 
@@ -49,10 +49,10 @@ export function registerVerifySignatures(server: McpServer): void {
 For each signature this tool: recomputes the ByteRange digest and compares it with the CMS messageDigest attribute, verifies the CMS/PKCS#7 signature value against the signer certificate, verifies any RFC 3161 signature timestamp, evaluates the certificate chain against trust anchors, and checks revocation status.
 
 Args:
-  - file_path (string): Path to a local PDF file (absolute, or relative to the input / output folders)
-  - response_format ('markdown' | 'json'): Output format (default: 'markdown')
-  - check_revocation ('none' | 'embedded' | 'online'): Revocation mode (default: 'embedded'; 'online' queries OCSP/CRL endpoints over HTTP)
-  - revocation_freshness (integer seconds, default 86400): How long before the validation time a CRL / OCSP response may have been issued and still count as "good"
+  - filePath (string): Path to a local PDF file (absolute, or relative to the input / output folders)
+  - responseFormat ('markdown' | 'json'): Output format (default: 'markdown')
+  - checkRevocation ('none' | 'embedded' | 'online'): Revocation mode (default: 'embedded'; 'online' queries OCSP/CRL endpoints over HTTP)
+  - revocationFreshness (integer seconds, default 86400): How long before the validation time a CRL / OCSP response may have been issued and still count as "good"
   - password (string, optional): Password for an encrypted PDF (permission-encrypted PDFs are decrypted automatically with the empty user password)
 
 Trust anchors and trusted OCSP responders are not tool arguments (removed in 0.36.0): the user sets them when starting the server, in PDF_VERIFY_TRUST_ANCHORS / PDF_VERIFY_TRUSTED_OCSP_RESPONDERS or "trustAnchors" / "trustedOcspResponders" in ~/.config/pdf-agent-stack/config.json. Online revocation checks connect only to public addresses unless the host is listed in PDF_VERIFY_PRIVATE_HOSTS (or "privateHosts" in the config file).
@@ -64,9 +64,9 @@ Returns:
 
   Every report begins with file_path (the path as received, so answers to side-by-side calls can be matched to their inputs; markdown shows it as "File:" under the heading), then a "scope" object - how far the reading got, not a verdict: whether the cross-reference chain could be walked to the end (chainStop), whether this tool had to rebuild the cross-reference table itself (reconstructed - when true, the table is this tool's reconstruction and not the one the file carries), how many objects and sections were read, and whether an encrypted document could be opened. Read it before the verdict: "no violations" over a rebuilt table is not the same statement as "no violations" over the file's own table. For this tool it matters most: when scope.reconstructed is true, a signature the rebuild did not reach is absent from the list, so a short or empty list is not proof that the file carries no other signatures.
 
-  Per-signature verdict ('valid' / 'invalid' / 'indeterminate'), trust status ('trusted' / 'untrusted' / 'not_evaluated' with certificate path), revocation status ('good' / 'revoked' / 'revoked_after_validation_time' / 'unknown' / 'not_checked'; 'not_checked' when check_revocation is 'none') with source, origin ('dss' / 'cms_signed_data' / 'cms_revocation_info_archival'), revocationTime, thisUpdate and nextUpdate, per-intermediate-CA results in trust.chainRevocation, validationTime ({ time, source: 'signature_timestamp' | 'document_timestamp' | 'current_time' }), and signature timestamp verification.
+  Per-signature verdict ('valid' / 'invalid' / 'indeterminate'), trust status ('trusted' / 'untrusted' / 'not_evaluated' with certificate path), revocation status ('good' / 'revoked' / 'revoked_after_validation_time' / 'unknown' / 'not_checked'; 'not_checked' when checkRevocation is 'none') with source, origin ('dss' / 'cms_signed_data' / 'cms_revocation_info_archival'), revocationTime, thisUpdate and nextUpdate, per-intermediate-CA results in trust.chainRevocation, validationTime ({ time, source: 'signature_timestamp' | 'document_timestamp' | 'current_time' }), and signature timestamp verification.
 
-  Validation time: a verified timestamp (the signature's own, else the earliest document timestamp covering it) or, without one, the current time. The CMS signingTime attribute is written by the signer and is never used. A revoked signer certificate makes the verdict 'indeterminate' unless a timestamp proves the signature predates the revocation (then the status is 'revoked_after_validation_time' and the verdict is unchanged). CRLs and OCSP responses whose signatures cannot be verified, that expired before the validation time, or that were issued more than revocation_freshness seconds before it give 'unknown'.
+  Validation time: a verified timestamp (the signature's own, else the earliest document timestamp covering it) or, without one, the current time. The CMS signingTime attribute is written by the signer and is never used. A revoked signer certificate makes the verdict 'indeterminate' unless a timestamp proves the signature predates the revocation (then the status is 'revoked_after_validation_time' and the verdict is unchanged). CRLs and OCSP responses whose signatures cannot be verified, that expired before the validation time, or that were issued more than revocationFreshness seconds before it give 'unknown'.
 
 Note: without trust anchors configured by the user, trust is reported as not_evaluated — a 'valid' verdict then means cryptographic integrity, not signer identity assurance.
 
@@ -75,27 +75,27 @@ Complements pdf-reader-mcp's inspect_signatures, which inspects structure only.
 Examples:
   - Verify a signed contract has not been altered since signing
   - Validate a signature against your organization's CA (configured in PDF_VERIFY_TRUST_ANCHORS)
-  - Check whether the signer certificate has been revoked (check_revocation: "online")`,
+  - Check whether the signer certificate has been revoked (checkRevocation: "online")`,
       inputSchema: VerifySignaturesSchema,
       annotations: {
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
-        // check_revocation='online' may reach OCSP/CRL endpoints
+        // checkRevocation='online' may reach OCSP/CRL endpoints
         openWorldHint: true,
       },
     },
     async (params: VerifySignaturesInput) => {
       try {
-        const parsed = await parsePdf(params.file_path, { password: params.password });
+        const parsed = await parsePdf(params.filePath, { password: params.password });
         // 🔴 0.21.0 で最上位を配列から辞書にした。署名の一覧と、その一覧が
         // どこまでを見たものかを、同じ場所で読めるようにするため。
         // v0.29.0 (#18): fields beyond MAX_SIGNATURES are not verified; the
         // cut is reported next to the list so the JSON stays whole and honest.
         const fieldCount = parsed.signatures.length;
         const signatures = await verifySignatures(parsed, {
-          revocationMode: params.check_revocation,
-          revocationFreshnessSeconds: params.revocation_freshness,
+          revocationMode: params.checkRevocation,
+          revocationFreshnessSeconds: params.revocationFreshness,
           maxSignatures: MAX_SIGNATURES,
         });
         // SPEC-VERIFY-VERIFY-SIGNATURES-001 (#31): without a key no field was
@@ -116,8 +116,8 @@ Examples:
                   : null,
             };
         const text = renderBody(
-          params.response_format === ResponseFormat.JSON,
-          params.file_path,
+          params.responseFormat === ResponseFormat.JSON,
+          params.filePath,
           result,
           () => formatSignatureReports(result),
         );

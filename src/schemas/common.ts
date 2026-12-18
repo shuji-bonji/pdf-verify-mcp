@@ -21,8 +21,8 @@ export const ResponseFormatSchema = z
 
 /** 共通入力の raw shape。ツール固有の引数を足すときに展開して使う。 */
 export const PdfToolInputShape = {
-  file_path: FilePathSchema,
-  response_format: ResponseFormatSchema,
+  filePath: FilePathSchema,
+  responseFormat: ResponseFormatSchema,
 };
 
 /**
@@ -30,7 +30,7 @@ export const PdfToolInputShape = {
  * 0.36.0 で trusted_ocsp_responders を外した（信頼の根拠は起動時の設定で決める。trust-store.ts）。
  */
 export const RevocationOptionShape = {
-  revocation_freshness: z
+  revocationFreshness: z
     .number()
     .int()
     .min(0)
@@ -53,6 +53,6 @@ export const RevocationOptionShape = {
 export const PdfToolInputSchema = z.object(PdfToolInputShape).strict();
 
 export type PdfToolInput = {
-  file_path: string;
-  response_format: ResponseFormat;
+  filePath: string;
+  responseFormat: ResponseFormat;
 };
