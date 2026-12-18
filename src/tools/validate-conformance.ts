@@ -51,10 +51,6 @@ export function registerValidateConformance(server: McpServer): void {
       title: 'Validate PDF/A and PDF/UA Conformance',
       description: `Validate a PDF against a PDF/A flavour (ISO 19005, archiving) or a PDF/UA flavour (ISO 14289, accessibility).
 
-Hybrid engine: when veraPDF is installed (PDF_VERIFY_VERAPDF env var or on PATH) validation is delegated to it for an authoritative result. Otherwise a built-in rule subset is checked natively:
-  - PDF/A (${PDFA_NATIVE_RULE_COUNT} rules): encryption, file ID, LZW, font embedding, JavaScript/prohibited actions, OutputIntent, transparency for A-1, XFA, and more
-  - PDF/UA (${PDFUA_NATIVE_RULE_COUNT} rules): MarkInfo/Marked, StructTreeRoot, pdfuaid declaration, /Lang, DisplayDocTitle, document title, Figure /Alt, image tagging, heading hierarchy, table TH/TR, Link /Contents, font embedding (ISO 14289-1 7.21.4.1 / ISO 14289-2 8.4.5.5.1)
-
 Args:
   - filePath (string): Path to a local PDF file (absolute, or relative to the input / output folders)
   - responseFormat ('markdown' | 'json'): Output format (default: 'markdown')
@@ -67,6 +63,10 @@ Encrypted documents are handled differently per flavour:
   - PDF/A: encryption is itself a violation (ISO 19005-1, 6.1.3), so an encrypted file is never judged as received. With veraPDF the call returns ENCRYPTED_PDF (detail.keyDerived: true); engine: "native" then lists the other violations from the rule subset, and compliant is always false because no-encryption fails. Without a derivable key: ENCRYPTED_PDF whatever the engine (detail.keyDerived: false), with next_actions naming the password — not a list of violations for objects that were never read
 
 When veraPDF does not run, the report says so before the numbers: authoritativeValidation.performed is false and names the reason ("not_installed", "configured_path_unusable" when PDF_VERIFY_VERAPDF points at something that is not executable, "native_engine_requested", and for PDF/UA "encrypted_without_key" or "decrypted_copy_unavailable" when veraPDF was found but could not be given the document). A native result never carries performed: true. A configured-but-unusable path is never silently replaced by another executable. With engine: "verapdf" the call fails instead of falling back to native: the error code is VERAPDF_NOT_AVAILABLE when PDF_VERIFY_VERAPDF is set but unusable, and VERAPDF_NOT_FOUND when veraPDF is in none of PDF_VERIFY_VERAPDF, PATH or the well-known install locations.
+
+Hybrid engine: when veraPDF is installed (PDF_VERIFY_VERAPDF env var or on PATH) validation is delegated to it for an authoritative result. Otherwise a built-in rule subset is checked natively:
+  - PDF/A (${PDFA_NATIVE_RULE_COUNT} rules): encryption, file ID, LZW, font embedding, JavaScript/prohibited actions, OutputIntent, transparency for A-1, XFA, and more
+  - PDF/UA (${PDFUA_NATIVE_RULE_COUNT} rules): MarkInfo/Marked, StructTreeRoot, pdfuaid declaration, /Lang, DisplayDocTitle, document title, Figure /Alt, image tagging, heading hierarchy, table TH/TR, Link /Contents, font embedding (ISO 14289-1 7.21.4.1 / ISO 14289-2 8.4.5.5.1)
 
 Returns:
   Every report begins with file_path (the path as received, so answers to side-by-side calls can be matched to their inputs; markdown shows it as "File:" under the heading), then a "scope" object - how far the reading got, not a verdict: whether the cross-reference chain could be walked to the end (chainStop), whether this tool had to rebuild the cross-reference table itself (reconstructed - when true, the table is this tool's reconstruction and not the one the file carries), how many objects and sections were read, and whether an encrypted document could be opened. Read it before the verdict: "no violations" over a rebuilt table is not the same statement as "no violations" over the file's own table.

@@ -19,53 +19,24 @@ import { registerAllTools } from './tools/index.js';
  * ツール説明にも書いてあるが、`instructions` はツールを 1 つも呼ばないうちに読まれる。
  * 先例は pdf-spec-mcp v0.4.5（Issue #13）/ reader v0.9.2 / writer v0.15.1。
  */
-const INSTRUCTIONS = `${SERVER_NAME} v${PACKAGE_INFO.version} — the running build identifies itself here so a stale install is visible without a tool call; compare against \`npm view ${PACKAGE_INFO.name} version\` when freshness matters.
+const INSTRUCTIONS = `${SERVER_NAME} v${PACKAGE_INFO.version}. Compare with \`npm view ${PACKAGE_INFO.name} version\` when freshness matters.
 
-This server DISPROVES. It cannot prove that a document conforms or that a signature is trustworthy.
+This server DISPROVES. It cannot prove that a document conforms or that a signature is trustworthy. Read every result as "what could be shown to be wrong, was looked for", not as a certificate.
 
-Read every result as "what could be shown to be wrong, was looked for" — not as a certificate.
+Rules for stating results:
+  - PDF/A (ISO 19005) is NOT in this family's corpus; veraPDF decides. Say "veraPDF judged this COMPLIANT", never "conforms to ISO 19005".
+  - PAdES (ETSI EN 319 142): detect_pades_level OBSERVES structure. Never write "conforms to PAdES B-LT".
+  - Not performed: authoritativeValidation.performed = false means veraPDF did not run. A native subset result is a weaker claim, not a pass; report the non-execution.
+  - Trust: "valid" without trust anchors means the cryptography checks out, NOT that the signer is who they claim (trust: not_evaluated). Trust anchors are set by the user at server start (PDF_VERIFY_TRUST_ANCHORS or the config file), never by a tool argument.
+  - Revocation: if it could not be checked, do not claim "not revoked".
+  - null means "could not be read or looked for", never "none".
+  - evaluate_policy: the verdict comes from a deterministic rule engine. Advisories never change it; an advisory is not a failure and its absence is not a pass.
+  - Errors: branch on code, not on the error text.
+  - Nothing here judges whether the content is true.
 
-How strongly a result can be stated depends on whether the normative text is at hand:
+ISO 32000 and ISO 14289 (PDF/UA) clauses can be quoted, so state those plainly. validate_clauses checks constraints mapped from ISO 32000 clauses, the ground veraPDF does not cover: no failures means "nothing could be disproved", never "conforms"; needs_external_fact is not a pass; a failure marked as a trace addresses the PDF processor, not necessarily the last writer; report a failure's Context line with it.
 
-  T1 — ISO 32000-1/-2, ISO 14289 (PDF/UA): the clause can be quoted. State it plainly.
-  T2 — ISO 19005 (PDF/A): the standard is NOT in this family's corpus. veraPDF decides.
-       Say "veraPDF judged this COMPLIANT", never "conforms to ISO 19005".
-  T3 — ETSI EN 319 142 (PAdES B-B / B-T / B-LT / B-LTA): no normative text, and no third-party
-       validator either. detect_pades_level OBSERVES structure (timestamp, DSS, coverage of the
-       signer) and reports which level that structure matches. That is an observation, not a
-       conformance verdict — do not write "conforms to PAdES B-LT".
-
-validate_clauses works in T1: it checks constraints mapped from ISO 32000-1/-2 clauses, which is
-the ground veraPDF does not cover — a file can satisfy PDF/A and still violate the specification
-body. It reports only what the bundled constraints cover, so no failures means "nothing here
-could be disproved", never "conforms". A constraint that depends on a fact outside the file
-(whether a font is a subset, say) is returned as needs_external_fact rather than defaulted into
-a pass. Some failures are marked as traces: those clauses address the PDF *processor*, so the
-file shows that someone broke the rule, not that the last writer did. A failure may also carry a
-Context line: the clause is real, but the industry deviates from it on purpose (annotation
-QuadPoints winding is the standing example). Report the context with the failure — dropping it
-turns a true statement into a misleading one.
-
-Three more limits that get forgotten:
-  - Trust. A "valid" verdict without trust anchors means the cryptography checks out, NOT that
-    the signer is who they claim. trust: not_evaluated is reported for exactly this reason.
-    Trust anchors are set by the user when starting the server (PDF_VERIFY_TRUST_ANCHORS or
-    "trustAnchors" in the config file), never by a tool argument.
-  - Revocation. If it could not be checked, "not revoked" cannot be claimed either.
-  - Non-execution. validate_conformance falls back to a native subset when veraPDF is absent or
-    unusable, and says so in authoritativeValidation.performed = false with the reason. A subset
-    result is a weaker claim, not a lighter version of the same one: carry the non-execution into
-    the report. Omitting it turns "nothing could be disproved" into a pass nobody granted.
-
-evaluate_policy returns a deterministic verdict (trust_and_use / use_with_caution /
-human_review_required / reject) from a rule engine over the facts — same facts and profile give
-the same verdict. Its advisories never change that verdict; do not treat an advisory as a
-failure, or its absence as a pass.
-
-Nothing here judges whether the content is true. A validly signed document can state falsehoods.
-
-For what a specification requires, ask pdf-spec-mcp. For what is inside a file, ask
-pdf-reader-mcp.`;
+For what a specification requires, ask pdf-spec-mcp. For what is inside a file, ask pdf-reader-mcp.`;
 
 /**
  * 全ツールを登録した MCP サーバを組み立てて返す。

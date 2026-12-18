@@ -46,8 +46,6 @@ export function registerVerifySignatures(server: McpServer): void {
       title: 'Verify PDF Digital Signatures (cryptographic)',
       description: `Cryptographically verify the digital signatures in a PDF document.
 
-For each signature this tool: recomputes the ByteRange digest and compares it with the CMS messageDigest attribute, verifies the CMS/PKCS#7 signature value against the signer certificate, verifies any RFC 3161 signature timestamp, evaluates the certificate chain against trust anchors, and checks revocation status.
-
 Args:
   - filePath (string): Path to a local PDF file (absolute, or relative to the input / output folders)
   - responseFormat ('markdown' | 'json'): Output format (default: 'markdown')
@@ -56,6 +54,8 @@ Args:
   - password (string, optional): Password for an encrypted PDF (permission-encrypted PDFs are decrypted automatically with the empty user password)
 
 Trust anchors and trusted OCSP responders are not tool arguments (removed in 0.36.0): the user sets them when starting the server, in PDF_VERIFY_TRUST_ANCHORS / PDF_VERIFY_TRUSTED_OCSP_RESPONDERS or "trustAnchors" / "trustedOcspResponders" in ~/.config/pdf-agent-stack/config.json. Online revocation checks connect only to public addresses unless the host is listed in PDF_VERIFY_PRIVATE_HOSTS (or "privateHosts" in the config file).
+
+For each signature this tool: recomputes the ByteRange digest and compares it with the CMS messageDigest attribute, verifies the CMS/PKCS#7 signature value against the signer certificate, verifies any RFC 3161 signature timestamp, evaluates the certificate chain against trust anchors, and checks revocation status.
 
 Returns:
   An object of the form { scope, signatures: [...] }. The top level changed from an array to an object in v0.21.0 - read .signatures for the list. signatures is null - not [] - when the document is encrypted and the key could not be derived (supply password); note then says why. [] means the fields were looked for and none is signed (v0.35.0).

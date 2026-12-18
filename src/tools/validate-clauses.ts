@@ -39,19 +39,19 @@ export function registerValidateClauses(server: McpServer): void {
     'validate_clauses',
     {
       title: 'Check ISO 32000 Clause Constraints',
-      description: `Check a PDF against constraints mapped from ISO 32000-1/-2 clauses — the body of the PDF specification itself, not PDF/A or PDF/UA.
-
-This covers what veraPDF does not look at. veraPDF judges PDF/A and PDF/UA profiles; a document can pass those and still violate ISO 32000 (for example embedding a CFF font program under /FontFile2, which Table 124 forbids).
-
-The mapping and its evaluation live in @shuji-bonji/pdf-constraints; this tool reports which version decided the result. Same file plus same given facts always produce the same result.
-
-Bundled domains: ${listClauseDomains().join(', ')}
+      description: `Validate a PDF against ISO 32000-1/-2 clauses: checks constraints mapped from those clauses — the body of the PDF specification itself, not PDF/A or PDF/UA.
 
 Args:
   - filePath (string): Path to a local PDF file (absolute, or relative to the input / output folders)
   - responseFormat ('markdown' | 'json'): Output format (default: 'markdown')
   - domains (string[], optional): Restrict to specific domains
   - given (object, optional): External facts, e.g. { "isSubset": true }
+
+This covers what veraPDF does not look at. veraPDF judges PDF/A and PDF/UA profiles; a document can pass those and still violate ISO 32000 (for example embedding a CFF font program under /FontFile2, which Table 124 forbids).
+
+The mapping and its evaluation live in @shuji-bonji/pdf-constraints; this tool reports which version decided the result. Same file plus same given facts always produce the same result.
+
+Bundled domains: ${listClauseDomains().join(', ')}
 
 Returns:
   Every report begins with file_path (the path as received, so answers to side-by-side calls can be matched to their inputs; markdown shows it as "File:" under the heading), then a "scope" object - how far the reading got, not a verdict: whether the cross-reference chain could be walked to the end (chainStop), whether this tool had to rebuild the cross-reference table itself (reconstructed - when true, the table is this tool's reconstruction and not the one the file carries), how many objects and sections were read, and whether an encrypted document could be opened. Read it before the verdict: "no violations" over a rebuilt table is not the same statement as "no violations" over the file's own table.

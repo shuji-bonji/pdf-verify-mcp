@@ -59,6 +59,27 @@ All notable changes to this project will be documented in this file.
 - `validate_conformance` description: encrypted documents are described per flavour. It used to
   say "permission-encrypted PDFs (empty user password) are decrypted automatically" for both,
   although only PDF/UA judges the decrypted document.
+- **The server `instructions` now fit in 2,033 characters, with the rules first**
+  (pdf-agent-stack#66). Grok Build 1.0.104 cuts `instructions` and tool descriptions
+  at 2,033 characters (`… [truncated]`). The 0.38.0 `instructions` were 3,186
+  characters, and everything after "A \"valid\" verdict without trust_anc…" — the
+  trust, revocation and not-performed rules — never reached the model. The rules
+  for stating results (veraPDF wording, PAdES as observation, not performed, trust,
+  revocation, `null`, advisories, branch on `code`) are now a list near the top;
+  even with the "NOT CONFIGURED" notice in front, they end before character 2,033.
+- **Every tool description puts its purpose and `Args:` first** (pdf-agent-stack#65,
+  #66). Six descriptions are longer than 2,033 characters (after this change:
+  `verify_integrity` 6,299, `validate_conformance` 5,025, `evaluate_policy` 4,898,
+  `verify_signatures` 4,811, `validate_clauses` 3,761, `detect_pades_level` 2,250), and their `Args:` came after
+  the long explanations. The `Args:` section now follows the first paragraph. The
+  first sentence of `verify_integrity` now says "integrity" and "tampering" (it began
+  "Analyze a PDF for modifications after signing", and neither word of the tool's
+  name appeared in its first 2,033 characters); `evaluate_policy`, `validate_clauses`
+  and `detect_pades_level` likewise open with the verb of their name. No text was
+  removed from the descriptions.
+- `tests/unit/registry.test.ts` checks both: the rules are inside the first 2,033
+  characters of `instructions` with the not-configured notice in front, and every
+  description's first paragraph and `Args:` end before character 2,033.
 
 ### Fixed
 

@@ -25,6 +25,7 @@
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildServer } from '../../src/server.js';
+import { locationsNotice } from '../../src/services/locations.js';
 
 /** ツール名 -> 必須フィールド。いま公開しているとおり。 */
 const EXPECTED_REQUIRED: Record<string, string[]> = {
@@ -203,5 +204,54 @@ describe('入力検証の境界', () => {
     // 同じクライアントで次の呼び出しが通ることを見る（サーバが動き続けている）。
     const ok = await client.listTools();
     expect(ok.tools.length).toBe(Object.keys(EXPECTED_REQUIRED).length);
+  });
+});
+
+/**
+ * pdf-agent-stack#65・#66: ホストは instructions とツールの説明文を先頭 2,033 文字で切ることがある
+ * （Grok Build 1.0.104 の実測）。守らせたい文と引数の説明が、その範囲に入っていることを固定する。
+ */
+describe('先頭 2,033 文字に入れる文', () => {
+  const HOST_LIMIT = 2033;
+
+  it('instructions の言い切りの規則は、未設定の案内を前に置いても先頭 2,033 文字に入る', async () => {
+    const client = await connect();
+    const configured = client.getInstructions() ?? '';
+    const own = configured.slice(locationsNotice().length);
+    const notice = locationsNotice({
+      inputDirs: [],
+      ignored: [],
+      configPath: '/home/someone/.config/pdf-family/config.json',
+      legacy: [],
+    });
+    expect(notice.length).toBeGreaterThan(0);
+    const head = (notice + own).slice(0, HOST_LIMIT);
+    for (const phrase of [
+      'DISPROVES',
+      'veraPDF judged this COMPLIANT',
+      'conforms to PAdES B-LT',
+      'authoritativeValidation.performed = false',
+      'trust: not_evaluated',
+      'not revoked',
+      'never "none"',
+      'branch on code',
+      'Nothing here judges whether the content is true',
+    ]) {
+      expect(head, phrase).toContain(phrase);
+    }
+  });
+
+  it('どのツールも、用途の 1 段落と Args の節が先頭 2,033 文字に入る', () => {
+    for (const tool of listed) {
+      const description = tool.description ?? '';
+      const args = description.indexOf('\n\nArgs:\n');
+      expect(args, tool.name).toBeGreaterThan(0);
+      // Args は用途の段落の直後に置く
+      expect(description.slice(0, args), tool.name).not.toContain('\n\n');
+      const argsEnd = description.indexOf('\n\n', args + 2);
+      expect(argsEnd === -1 ? description.length : argsEnd, tool.name).toBeLessThanOrEqual(
+        HOST_LIMIT,
+      );
+    }
   });
 });

@@ -14,7 +14,11 @@ export function registerVerifyIntegrity(server: McpServer): void {
     'verify_integrity',
     {
       title: 'Verify PDF Integrity (tamper detection)',
-      description: `Analyze a PDF for modifications after signing.
+      description: `Verify the integrity of a signed PDF: detect tampering and modifications after signing (incremental updates, DocMDP certification violations).
+
+Args:
+  - filePath (string): Path to a local PDF file (absolute, or relative to the input / output folders)
+  - responseFormat ('markdown' | 'json'): Output format (default: 'markdown')
 
 Reports: number of revisions (incremental updates), whether bytes were added after each signature's signed range, whether the last signature covers the entire file, DocMDP certification permissions and violations, and DSS presence.
 
@@ -32,10 +36,6 @@ Limits of the diff — it is an observation, never a verdict:
   - Objects stored inside an object stream are listed with inObjectStream: true and no type.
   - revisionCount counts "startxref" keywords; revisions lists the cross-reference sections the chain reached. The two differ lawfully, so revisionCountAgreement says whether the difference is explained: 'agree', 'accounted' (causes names 'linearised' and/or 'chain-incomplete'), or 'unaccounted' — the file holds a startxref the walked chain does not reach, which is the case worth looking at.
   - Linearised files (ISO 32000-2 Annex F) carry two cross-reference sections for one save; they are merged back into one revision rather than reported as an update, so revisionCount is one higher than the number of saves.
-
-Args:
-  - filePath (string): Path to a local PDF file (absolute, or relative to the input / output folders)
-  - responseFormat ('markdown' | 'json'): Output format (default: 'markdown')
 
 Returns:
   Every report begins with file_path (the path as received, so answers to side-by-side calls can be matched to their inputs; markdown shows it as "File:" under the heading), then a "scope" object - how far the reading got, not a verdict: whether the cross-reference chain could be walked to the end (chainStop), whether this tool had to rebuild the cross-reference table itself (reconstructed - when true, the table is this tool's reconstruction and not the one the file carries), how many objects and sections were read, and whether an encrypted document could be opened. Read it before the verdict: "no violations" over a rebuilt table is not the same statement as "no violations" over the file's own table.
