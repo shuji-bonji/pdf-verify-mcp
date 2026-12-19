@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- `validate_conformance` no longer reports `authoritativeValidation.performed: true` for a
+  result that came from the native rule subset (#40, `SPEC-VERIFY-VALIDATE-CONFORMANCE-014`,
+  OpenSpec change `fallback-not-authoritative`).
+  - **Symptom**: with veraPDF installed, a PDF/UA validation of an encrypted document fell back
+    to native in two cases (no key could be derived and no `password` was given; or the
+    decrypted copy for veraPDF could not be written), yet the report still said
+    `performed: true` with the veraPDF path and version, next to `engine: "native"` and the
+    native rule counts.
+  - **Cause**: `validatePdfua` set the veraPDF path to null for the fallback but kept the
+    status built before it, when veraPDF had been found.
+  - **Now**: the status is replaced with `performed: false` and one of two new reasons,
+    `encrypted_without_key` or `decrypted_copy_unavailable`, and `notes` says
+    `NOT performed` / `cannot certify` the same way as for the other reasons. When veraPDF was
+    not installed to begin with, the reason stays `not_installed`.
+  - **Why it went unseen**: the tests that cover a found veraPDF never combined it with an
+    encrypted document; every encrypted-document test ran with `engine: "native"`.
+- The advice `Install veraPDF` now appears only when the reason is `not_installed`. The native
+  validators used to end their summary note with it whatever the reason, which told a user
+  whose veraPDF was configured, or who had asked for `engine: "native"`, to install something
+  they already had. The advice now sits in the not-performed note at the top of `notes`.
+
 ## [0.38.0] - 2026-12-19
 
 Minor release. Every tool. Added the capability `argument-names` with

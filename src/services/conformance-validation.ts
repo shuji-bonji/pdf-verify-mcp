@@ -65,7 +65,17 @@ export type AuthoritativeValidation =
   | {
       performed: false;
       validator: 'verapdf';
-      reason: 'not_installed' | 'configured_path_unusable' | 'native_engine_requested';
+      /**
+       * `encrypted_without_key` / `decrypted_copy_unavailable` (#40): veraPDF
+       * was found but could not be given the document, so the native subset ran.
+       * A report built from native rules never says `performed: true`.
+       */
+      reason:
+        | 'not_installed'
+        | 'configured_path_unusable'
+        | 'native_engine_requested'
+        | 'encrypted_without_key'
+        | 'decrypted_copy_unavailable';
       detail: string;
     };
 
@@ -224,9 +234,15 @@ export function veraPdfNote(status: AuthoritativeValidation): string {
 function notPerformedNote(status: Extract<AuthoritativeValidation, { performed: false }>): string {
   const consequence =
     'Authoritative validation was NOT performed. The result below comes from the native rule subset, which can disprove conformance but cannot certify it.';
-  return status.reason === 'configured_path_unusable'
-    ? `${status.detail} veraPDF was configured but could not be used, and no other executable was substituted for it. ${consequence}`
-    : `${status.detail} ${consequence}`;
+  if (status.reason === 'configured_path_unusable') {
+    return `${status.detail} veraPDF was configured but could not be used, and no other executable was substituted for it. ${consequence}`;
+  }
+  // Only a missing veraPDF is fixed by installing one (#40): when it was found
+  // but could not be used, or native was asked for, the advice misleads.
+  if (status.reason === 'not_installed') {
+    return `${status.detail} ${consequence} Install veraPDF (https://verapdf.org/) for authoritative validation.`;
+  }
+  return `${status.detail} ${consequence}`;
 }
 
 /** engine: "verapdf" was demanded and cannot be honoured — fail rather than quietly downgrade. */
@@ -405,8 +421,11 @@ async function validatePdfua(
   engineChoice: ValidationEngine,
   veraPath: string | null,
   notes: string[],
-  status: AuthoritativeValidation,
+  initialStatus: AuthoritativeValidation,
 ): Promise<Omit<ConformanceValidationReport, 'scope' | 'violationsTruncated'>> {
+  // #40: veraPDF can be found and still not be given the document. Whenever
+  // that happens the native subset answers, and the status has to say so.
+  let status = initialStatus;
   // Issue #7: an encrypted document's structures (object streams, strings)
   // are ciphertext — validating them as-is produces false findings. Rebuild a
   // plaintext document first (the empty user password covers
@@ -443,9 +462,14 @@ async function validatePdfua(
           );
         } else {
           veraPath = null;
-          notes.push(
-            'A decrypted copy for veraPDF could not be written, so only the native rule subset was applied. The document itself was read and checked; this limits the authoritative engine, not the reading.',
-          );
+          status = {
+            performed: false,
+            validator: 'verapdf',
+            reason: 'decrypted_copy_unavailable',
+            detail:
+              'A decrypted copy for veraPDF could not be written, so veraPDF was not run. The document itself was read and checked; this limits the authoritative engine, not the reading.',
+          };
+          notes.push(notPerformedNote(status));
         }
       }
     } else if (options.password !== undefined) {
@@ -463,7 +487,18 @@ async function validatePdfua(
         );
       }
       undecrypted = true;
-      veraPath = null; // veraPDF cannot read it either — fall back to native skip-mode
+      if (veraPath) {
+        // veraPDF cannot read it either — fall back to native skip-mode
+        veraPath = null;
+        status = {
+          performed: false,
+          validator: 'verapdf',
+          reason: 'encrypted_without_key',
+          detail:
+            'The key could not be derived from the empty user password, so there is no plaintext to hand to veraPDF and it was not run.',
+        };
+        notes.push(notPerformedNote(status));
+      }
       notes.push(
         'Document is password-protected and could not be decrypted with the empty user password. Structure-dependent rules were NOT checked (reported as checked: false) — supply the password parameter to enable them.',
       );

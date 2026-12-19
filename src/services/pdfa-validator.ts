@@ -497,7 +497,7 @@ export async function validatePdfaNative(
 
   const undecided = results.filter((r) => !r.checked);
   const notes = [
-    `Native engine checks a SUBSET of ISO 19005 (${results.length} rules) — passing does not certify conformance. Install veraPDF for authoritative validation.`,
+    `Native engine checks a SUBSET of ISO 19005 (${results.length} rules) — passing does not certify conformance.`,
   ];
   if (undecided.length > 0) {
     notes.push(

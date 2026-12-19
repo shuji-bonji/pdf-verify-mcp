@@ -565,7 +565,7 @@ export async function validatePdfuaNative(
   const checked = results.filter((r) => r.checked);
   const skipped = results.length - checked.length;
   const notes = [
-    `Native engine checks a SUBSET of ISO 14289 (${results.length} rules) — passing does not certify accessibility. Install veraPDF for authoritative validation.`,
+    `Native engine checks a SUBSET of ISO 14289 (${results.length} rules) — passing does not certify accessibility.`,
     'Machine checks cannot judge whether alt text, reading order, or heading structure are semantically appropriate; human review remains necessary.',
   ];
   if (skipped > 0) {
