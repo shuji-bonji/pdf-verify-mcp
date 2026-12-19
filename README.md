@@ -152,7 +152,7 @@ Configure trust anchors (`PDF_VERIFY_TRUST_ANCHORS` or `trustAnchors` in the con
 
 > Without trust anchors, `trust` stays `not_evaluated` and a `valid` verdict asserts cryptographic integrity, not signer identity.
 
-Encrypted PDFs are decrypted automatically when permission-encrypted (empty user password); pass `password` for reader-password PDFs. Supported: RC4 (R2–R4), AES-128, AES-256 (R6). Decryption recovers string metadata (field name, /M, /Reason, /Location) and XMP — a signature's `/Contents` is exempt from encryption, so verification never depends on it.
+Encrypted PDFs are decrypted automatically when permission-encrypted (empty user password); pass `password` for reader-password PDFs. Supported: RC4 (R2–R4), AES-128, AES-256 (R6). Decryption recovers string metadata (field name, /M, /Reason, /Location) and XMP — a signature's `/Contents` is exempt from encryption, so verification never depends on it. `validate_conformance` treats encrypted files differently per flavour: PDF/UA judges the decrypted document, while PDF/A counts encryption itself as a violation (ISO 19005-1, 6.1.3) and never judges the file as received — it returns `ENCRYPTED_PDF`, with `detail.keyDerived` telling whether the key could be derived. In `evaluate_policy`, a document whose key cannot be derived gets `null` for `facts.hasDss`, `facts.padesLevels` and `facts.content`: not read is not the same as absent.
 
 Supported SubFilters: `ETSI.CAdES.detached` (PAdES), `adbe.pkcs7.detached`, `ETSI.RFC3161` (document timestamps). RFC 3161 signature timestamps are fully verified (imprint + TSA signature). Legacy MD5/SHA-1 signatures are verified via node:crypto and flagged as weak.
 

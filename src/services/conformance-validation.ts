@@ -338,6 +338,9 @@ async function validate(
           example: { filePath, password: '<user password>' },
         },
       ],
+      // SPEC-VERIFY-VALIDATE-CONFORMANCE-018 (#41): the same code is returned when the key
+      // was derived (below); detail.keyDerived is what tells the two apart.
+      { keyDerived: false },
     );
   }
 
@@ -357,7 +360,17 @@ async function validate(
       throw new PdfVerifyError(
         'Document is encrypted; veraPDF cannot validate PDF/A against the file as received',
         'ENCRYPTED_PDF',
-        'PDF/A forbids encryption (ISO 19005-1, 6.1.3). Record the veraPDF run as not performed. Use engine: "native" to run the subset — the no-encryption rule will fail. This is a finding about the file, not INTERNAL_ERROR.',
+        'PDF/A forbids encryption (ISO 19005-1, 6.1.3), so the file as received cannot conform: record the veraPDF run as not performed. To see what else is wrong, call again with engine: "native". Its result comes from the built-in rule subset (it cannot certify conformance), and the no-encryption rule always fails on this file, so compliant will be false whatever the other rules say. This is a finding about the file, not INTERNAL_ERROR.',
+        undefined,
+        [
+          {
+            action: 'validate_conformance',
+            reason:
+              'Run the built-in rule subset to list the other violations; no-encryption will be among them.',
+            example: { filePath, engine: 'native' },
+          },
+        ],
+        { keyDerived: true },
       );
     }
     const report = await runVeraPdf(veraPath, filePath, veraFlavourId(flavour));

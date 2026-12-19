@@ -99,7 +99,7 @@ Returns:
 
   Size (v0.29.0): the verdict is computed over EVERY signature; facts.signatures lists at most 32 of them and facts.signaturesTruncated = { returned, total } says when it was cut. JSON is never cut by length.
 
-  facts.signatureCount counts signatures and leaves out document timestamps (facts.documentTimestampCount); facts.signatures lists both, so its length can be larger. When the document is encrypted and the key could not be derived, the three are null with facts.note, POL-CAUTION-UNSIGNED does not fire, and POL-REVIEW-SIGNATURES-NOT-READ (human_review_required) does instead (v0.35.0): "could not look" is not "unsigned".
+  facts.signatureCount counts signatures and leaves out document timestamps (facts.documentTimestampCount); facts.signatures lists both, so its length can be larger. When the document is encrypted and the key could not be derived, the three are null with facts.note (so are facts.hasDss and facts.padesLevels, and facts.content when not one object could be read), POL-CAUTION-UNSIGNED does not fire, and POL-REVIEW-SIGNATURES-NOT-READ (human_review_required) does instead (v0.35.0): "could not look" is not "unsigned".
 
   verdict, firedRules (rule IDs with per-rule verdict and reason), advisories (recommendations that do not affect the verdict), and the underlying facts summary.
 
@@ -161,6 +161,11 @@ Examples:
           const message = error instanceof Error ? error.message : String(error);
           logger.debug(CONTEXT, `content inventory failed: ${message}`);
         }
+        // SPEC-VERIFY-EVALUATE-POLICY-004 (#43): a walk that read no object at all (an
+        // encrypted file whose key could not be derived) is "not counted", not a count of 0.
+        if (content && content.objectsRead === 0 && content.unreadableObjects > 0) {
+          content = null;
+        }
 
         // #31: without a key no signature field was looked for
         const signaturesObserved = !keyNotDerived(parsed);
@@ -208,14 +213,18 @@ Examples:
             lastSignatureCoversFile: integrity.lastSignatureCoversFile,
             signaturesWithLaterChanges: integrity.signaturesWithLaterChanges,
             certification: integrity.certification,
-            hasDss: integrity.hasDss,
+            // SPEC-VERIFY-EVALUATE-POLICY-003 (#43): the same condition as the signature
+            // facts. Without a key the DSS and the signature dictionaries were not read.
+            hasDss: signaturesObserved ? integrity.hasDss : null,
             // normativeBasis も落とさず伝える。facts だけを読んで
             // 「PAdES B-LT 準拠」と書かれるのを防ぐため（Issue #9）
-            padesLevels: pades.map((p) => ({
-              fieldName: p.fieldName,
-              level: p.level,
-              normativeBasis: p.normativeBasis,
-            })),
+            padesLevels: signaturesObserved
+              ? pades.map((p) => ({
+                  fieldName: p.fieldName,
+                  level: p.level,
+                  normativeBasis: p.normativeBasis,
+                }))
+              : null,
             conformance: conformance
               ? {
                   flavour: conformance.flavour,

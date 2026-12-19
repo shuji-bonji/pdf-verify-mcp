@@ -35,6 +35,31 @@ All notable changes to this project will be documented in this file.
 - PDF/UA `notes` now tell apart rules skipped because the document could not be decrypted from
   rules that could not be decided for another reason.
 
+### Changed
+
+- `evaluate_policy`: for an encrypted document whose key could not be derived,
+  `facts.hasDss` and `facts.padesLevels` are now `null` instead of `false` and `[]`, and
+  `facts.content` is `null` instead of an inventory of zeros with `objectsRead: 0`; the
+  advisories then say "not counted" (#43, `SPEC-VERIFY-EVALUATE-POLICY-003` / `-004`, OpenSpec
+  change `encrypted-unread-responses`). The condition for `hasDss` / `padesLevels` is the same as
+  for the three signature facts (`SPEC-VERIFY-EVALUATE-POLICY-001`). When some objects were read,
+  `facts.content` still carries the counts and the advisory says they are lower bounds.
+  `verdict` does not change (such a document is still `human_review_required`).
+  - **Why it went unseen**: the description already promised "null … never 0" for
+    `facts.content`, but no test called `evaluate_policy` on a document whose key could not be
+    derived and read the facts.
+  - Callers that read these facts need to handle `null`. The markdown report prints
+    `DSS: unknown` instead of `DSS: no`.
+- `validate_conformance`, PDF/A: `ENCRYPTED_PDF` now carries `detail.keyDerived` (#41,
+  `SPEC-VERIFY-VALIDATE-CONFORMANCE-018`). `false` = no key could be derived, nothing was read;
+  `true` = the file was readable but veraPDF was not given it, because encryption itself is a
+  PDF/A violation. In the `true` case the hint now says that `engine: "native"` returns the
+  built-in rule subset's result and that `compliant` is always `false` there because
+  `no-encryption` fails, and `next_actions` names that call.
+- `validate_conformance` description: encrypted documents are described per flavour. It used to
+  say "permission-encrypted PDFs (empty user password) are decrypted automatically" for both,
+  although only PDF/UA judges the decrypted document.
+
 ### Fixed
 
 - `validate_conformance` no longer reports `authoritativeValidation.performed: true` for a

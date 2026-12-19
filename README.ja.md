@@ -146,7 +146,7 @@ NonEmbeddedFonts・DevDepGS_*。
 
 > トラストアンカー未指定時は `trust: not_evaluated` のままです。その場合の `valid` は「暗号学的な完全性」であり、署名者の身元保証ではありません。
 
-暗号化PDFは、権限制御型（user password 空）なら自動復号します。閲覧パスワード型は `password` を渡してください。対応: RC4（R2–R4）、AES-128、AES-256（R6）。復号により文字列メタデータ（フィールド名・/M・/Reason・/Location）と XMP を復元します。署名の `/Contents` は暗号化対象外なので、検証は復号の成否に依存しません。
+暗号化PDFは、権限制御型（user password 空）なら自動復号します。閲覧パスワード型は `password` を渡してください。対応: RC4（R2–R4）、AES-128、AES-256（R6）。復号により文字列メタデータ（フィールド名・/M・/Reason・/Location）と XMP を復元します。署名の `/Contents` は暗号化対象外なので、検証は復号の成否に依存しません。`validate_conformance` は暗号化文書を flavour ごとに分けて扱います。PDF/UA は復号した文書を判定します。PDF/A は暗号化そのものが違反（ISO 19005-1 6.1.3）なので、受け取ったファイルとしては判定せず `ENCRYPTED_PDF` を返します。鍵を導けたかどうかは `detail.keyDerived` で分かります。`evaluate_policy` は、鍵を導けない文書の `facts.hasDss`・`facts.padesLevels`・`facts.content` を `null` で返します。読めなかったことと、無いことを区別するためです。
 
 対応 SubFilter: `ETSI.CAdES.detached`（PAdES）、`adbe.pkcs7.detached`、`ETSI.RFC3161`。RFC 3161 タイムスタンプは imprint 照合＋TSA 署名まで完全検証します。レガシー MD5/SHA-1 署名は node:crypto で検証し、弱アルゴリズムとして注記します。
 

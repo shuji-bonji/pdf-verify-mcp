@@ -31,7 +31,7 @@ const ValidateConformanceSchema = z
       .string()
       .optional()
       .describe(
-        'Password for an encrypted PDF. Omit for permission-encrypted PDFs (an empty user password is tried automatically). Without it, a PDF/A validation of a document whose key cannot be derived returns ENCRYPTED_PDF whatever the engine (v0.35.0); PDF/UA validation reports the structure-dependent rules as not checked.',
+        'Password for an encrypted PDF. Omit for permission-encrypted PDFs (an empty user password is tried automatically). PDF/UA: the decrypted document is judged; without a derivable key the structure-dependent rules are reported as not checked. PDF/A: encryption itself is a violation, so the file as received is never judged by veraPDF; without a derivable key the call returns ENCRYPTED_PDF whatever the engine (detail.keyDerived: false).',
       ),
   })
   .strict();
@@ -60,7 +60,11 @@ Args:
   - responseFormat ('markdown' | 'json'): Output format (default: 'markdown')
   - flavour (string, optional): e.g. "pdfa-2b", "pdfa-4", "pdfa-4f", "pdfua-1". Defaults to the XMP declaration (PDF/A wins when both are declared; fallback: pdfa-2b). PDF/A-4 has no A/B/U level, so there is no "pdfa-4b"
   - engine ('auto' | 'verapdf' | 'native'): Engine selection (default: 'auto')
-  - password (string, optional): Password for an encrypted PDF. The document is decrypted first so the rules see real structures; permission-encrypted PDFs (empty user password) are decrypted automatically. PDF/A without a derivable key: ENCRYPTED_PDF with next_actions naming the password (v0.35.0) — not a list of violations for objects that were never read
+  - password (string, optional): Password for an encrypted PDF. An empty user password is tried automatically.
+
+Encrypted documents are handled differently per flavour:
+  - PDF/UA: the document is decrypted and the rules see its real structures; veraPDF is given a decrypted copy. Without a derivable key the structure-dependent rules are reported as not checked.
+  - PDF/A: encryption is itself a violation (ISO 19005-1, 6.1.3), so an encrypted file is never judged as received. With veraPDF the call returns ENCRYPTED_PDF (detail.keyDerived: true); engine: "native" then lists the other violations from the rule subset, and compliant is always false because no-encryption fails. Without a derivable key: ENCRYPTED_PDF whatever the engine (detail.keyDerived: false), with next_actions naming the password — not a list of violations for objects that were never read
 
 When veraPDF does not run, the report says so before the numbers: authoritativeValidation.performed is false and names the reason ("not_installed", "configured_path_unusable" when PDF_VERIFY_VERAPDF points at something that is not executable, "native_engine_requested", and for PDF/UA "encrypted_without_key" or "decrypted_copy_unavailable" when veraPDF was found but could not be given the document). A native result never carries performed: true. A configured-but-unusable path is never silently replaced by another executable. With engine: "verapdf" the call fails instead of falling back to native: the error code is VERAPDF_NOT_AVAILABLE when PDF_VERIFY_VERAPDF is set but unusable, and VERAPDF_NOT_FOUND when veraPDF is in none of PDF_VERIFY_VERAPDF, PATH or the well-known install locations.
 

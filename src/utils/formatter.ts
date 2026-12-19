@@ -402,8 +402,11 @@ interface PolicyReportForFormat {
       violationAssessment: DocMdpAssessment;
       assessmentReason: string;
     } | null;
-    hasDss: boolean;
-    padesLevels: { fieldName: string | null; level: string | null; normativeBasis?: string }[];
+    /** null when the key could not be derived (SPEC-VERIFY-EVALUATE-POLICY-003) */
+    hasDss: boolean | null;
+    padesLevels:
+      | { fieldName: string | null; level: string | null; normativeBasis?: string }[]
+      | null;
     conformance: { flavour: string; engine: string; compliant: boolean | null } | null;
     /** #20 / #21. Absent on older callers; null when the inventory could not be taken. */
     content?: ContentInventory | null;
@@ -445,9 +448,9 @@ export function formatPolicyReport(report: PolicyReportForFormat): string {
       );
     }
   }
-  if (report.facts.padesLevels.some((p) => p.level)) {
+  if (report.facts.padesLevels?.some((p) => p.level)) {
     lines.push('', '## PAdES levels (observed from structure — not a conformance verdict)');
-    for (const p of report.facts.padesLevels) {
+    for (const p of report.facts.padesLevels ?? []) {
       if (p.level) lines.push(`- ${p.fieldName ?? '(unnamed)'}: ${p.level}`);
     }
   }
