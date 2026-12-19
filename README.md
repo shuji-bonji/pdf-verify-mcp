@@ -47,6 +47,14 @@ catalog, `/Info`, the XMP stream — are classified as `housekeeping` and are no
 violations. Counting them would make *every* certified document violate, since a lawful P=3
 annotation addition moves all four.
 
+Everything the catalog's `/DSS` reaches — the DSS dictionary, the certificates, OCSP responses
+and CRLs in its arrays, the `/VRI` dictionary, each VRI dictionary and its `/Cert`, `/OCSP`, `/CRL`
+and `/TS` — is classified as `signature` with the role `DSS / validation-related data`, whatever
+its own `/Type` says. A certificate stream carries only `/Length`, and a VRI dictionary says
+`/Type /VRI`, so classified on their own they read as `unknown` and `content`, and a DSS added to
+a P=2 or P=3 document was reported as a violation (#42). Table 257 does not count an update that
+only adds a DSS and document timestamps as a change.
+
 ### `violationAssessment` is three-valued
 
 | Value | Meaning |

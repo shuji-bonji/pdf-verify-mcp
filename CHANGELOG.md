@@ -93,6 +93,26 @@ All notable changes to this project will be documented in this file.
   `src` and in `@normativepdf/recover` already passes the offset. Responses do not
   change. `tests/unit/read-without-copy.test.ts` checks that the parsed bytes share
   the `readFile` buffer; it fails with the copy put back.
+- `verify_integrity`: objects reached from the catalog's `/DSS` are now classified as
+  `changeClass: "signature"` with the role `DSS / validation-related data`, whatever their own
+  `/Type` or keys say (#42, `SPEC-VERIFY-VERIFY-INTEGRITY-003`, OpenSpec change
+  `dss-objects-are-validation-data`). That covers the DSS dictionary, the elements of `/Certs`,
+  `/OCSPs` and `/CRLs`, the `/VRI` dictionary, each VRI dictionary, and its `/Cert`, `/OCSP`,
+  `/CRL` and `/TS`.
+  - **Symptom**: adding a DSS after signing classified the certificate streams (whose only key is
+    `/Length`) as `unknown` and the `/Type /VRI` dictionary as `content`. On a P=2 or P=3
+    certified document that made `violationAssessment` `violated` (or `indeterminate`), although
+    ISO 32000-2 Table 257 does not count an update that only adds a DSS and document timestamps
+    as a change.
+  - **Cause**: `classifyChange` looked only at each object's own `/Type` and keys. Only the DSS
+    dictionary itself, recognised by `/Certs` / `/OCSPs` / `/CRLs`, came out as `signature`.
+  - **Now**: each revision's DSS is read through that revision's cross-reference view (the
+    catalog named by its trailer `/Root`), including DSS dictionaries stored inside object
+    streams, and the objects it reaches are classified by that reference. Objects the DSS does not
+    reach are classified as before.
+  - **What still cannot be judged**: an object stream's members other than the DSS are still not
+    typed, so a catalog written inside an object stream remains `unknown` and keeps the
+    assessment `indeterminate`.
 
 ## [0.38.0] - 2026-12-19
 

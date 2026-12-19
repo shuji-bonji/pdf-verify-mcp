@@ -58,7 +58,17 @@ import {
   skipWhitespace,
   walkXrefChain,
 } from '@normativepdf/recover';
-import type { XrefEntry } from 'normativepdf';
+import {
+  ByteCursor,
+  type CosDict,
+  type CosObject,
+  loadObjectStream,
+  objectFromStream,
+  type ParsedObjectStream,
+  parseIndirectObject,
+  TokenReader,
+  type XrefEntry,
+} from 'normativepdf';
 import type { DocMdpChangeClass, RevisionObjectChange, RevisionSummary } from '../types.js';
 import { logger } from '../utils/logger.js';
 
@@ -85,6 +95,8 @@ const OBJECT_SCAN_LIMIT = 1024 * 1024;
 const MAX_CHANGES_PER_REVISION = 25;
 /** How many candidates per listed change may be typed before ranking. */
 const PEEK_BUDGET_FACTOR = 8;
+/** Role of the DSS and of everything it reaches (SPEC-VERIFY-VERIFY-INTEGRITY-003) */
+const DSS_ROLE = 'DSS / validation-related data';
 
 /**
  * §7.5.8.3 — an entry whose type is not 0/1/2 "shall be interpreted as a
@@ -249,7 +261,7 @@ function describeRole(peeked: PeekedObject | null): string | null {
   }
   if (keys.includes('Kids') && keys.includes('Fields')) return 'form field tree';
   if (keys.includes('Certs') || keys.includes('OCSPs') || keys.includes('CRLs')) {
-    return 'DSS / validation-related data';
+    return DSS_ROLE;
   }
   if (keys.includes('FT')) return 'form field';
   if (keys.includes('Length')) return 'stream (content, image or embedded data)';
@@ -308,6 +320,127 @@ function classifyChange(peeked: PeekedObject | null, bookkeeping: boolean): DocM
 }
 
 /* ------------------------------------------------------------------ *
+ * objects reachable from the DSS (SPEC-VERIFY-VERIFY-INTEGRITY-003)
+ * ------------------------------------------------------------------ */
+
+/** DSS arrays (ISO 32000-2 §12.8.4.3 Table 261) */
+const DSS_ARRAY_KEYS = ['Certs', 'OCSPs', 'CRLs'] as const;
+/** VRI entries that point at validation data (§12.8.4.4 Table 262). /TU is a date. */
+const VRI_ARRAY_KEYS = ['Cert', 'OCSP', 'CRL'] as const;
+
+/**
+ * Reads indirect objects through one revision's view of the cross-reference
+ * table. Failures (unparseable bytes, an encrypted object stream) give `null`:
+ * an object that cannot be read is simply not counted as part of the DSS, so
+ * the classification falls back to what the object's own bytes say.
+ */
+class RevisionView {
+  readonly #objStms = new Map<number, ParsedObjectStream | null>();
+
+  constructor(
+    private readonly bytes: Uint8Array,
+    private readonly origin: number,
+    private readonly entries: ReadonlyMap<number, XrefEntry>,
+  ) {}
+
+  async load(objectNumber: number, depth = 0): Promise<CosObject | null> {
+    const entry = this.entries.get(objectNumber);
+    if (!entry || depth > 1) return null;
+    try {
+      if (entry.type === 'in-use') return this.#parseAt(this.origin + entry.offset);
+      if (entry.type === 'compressed') {
+        let parsed = this.#objStms.get(entry.streamObjectNumber);
+        if (parsed === undefined) {
+          const container = await this.load(entry.streamObjectNumber, depth + 1);
+          parsed =
+            container?.kind === 'stream'
+              ? await loadObjectStream(container, entry.streamObjectNumber).catch(() => null)
+              : null;
+          this.#objStms.set(entry.streamObjectNumber, parsed);
+        }
+        if (!parsed) return null;
+        return objectFromStream(
+          parsed,
+          entry.indexInStream,
+          objectNumber,
+          entry.streamObjectNumber,
+        );
+      }
+    } catch (error) {
+      logger.debug(CONTEXT, `object ${objectNumber} could not be read: ${String(error)}`);
+    }
+    return null;
+  }
+
+  #parseAt(offset: number): CosObject {
+    const reader = new TokenReader(new ByteCursor(this.bytes, offset));
+    return parseIndirectObject(reader, {
+      // §7.3.10 EXAMPLE 3: /Length may be indirect. Resolved for in-use integers only.
+      resolveStreamLength: (ref) => {
+        const entry = this.entries.get(ref.objectNumber);
+        if (entry?.type !== 'in-use') return undefined;
+        const value = parseIndirectObject(
+          new TokenReader(new ByteCursor(this.bytes, this.origin + entry.offset)),
+        ).object;
+        return value.kind === 'integer' ? value.value : undefined;
+      },
+    }).object;
+  }
+}
+
+function entryOf(dict: CosDict | null, key: string): CosObject | undefined {
+  return dict?.entries.get(key);
+}
+
+/**
+ * Object numbers reachable from the catalog's /DSS in this revision: the DSS
+ * dictionary, its /Certs /OCSPs /CRLs arrays and their elements, the /VRI
+ * dictionary (the container whose values are the per-signature VRI
+ * dictionaries), each VRI dictionary, and its /Cert /OCSP /CRL elements and
+ * /TS. Only objects reached through an indirect reference have a number.
+ */
+async function dssObjectNumbers(
+  view: RevisionView,
+  root: CosObject | undefined,
+): Promise<Set<number>> {
+  const found = new Set<number>();
+  /** Follow one reference, recording its number. Direct objects pass through. */
+  const follow = async (value: CosObject | undefined): Promise<CosObject | null> => {
+    if (value === undefined) return null;
+    if (value.kind !== 'ref') return value;
+    found.add(value.objectNumber);
+    return view.load(value.objectNumber);
+  };
+  const asDictOf = (value: CosObject | null): CosDict | null =>
+    value?.kind === 'dict' ? value : value?.kind === 'stream' ? value.dict : null;
+  const collectArray = async (value: CosObject | undefined): Promise<void> => {
+    const array = await follow(value);
+    if (array?.kind !== 'array') return;
+    for (const item of array.items) if (item.kind === 'ref') found.add(item.objectNumber);
+  };
+
+  if (root?.kind !== 'ref') return found;
+  const catalog = asDictOf(await view.load(root.objectNumber));
+  const dssValue = entryOf(catalog, 'DSS');
+  if (dssValue === undefined) return found;
+  const dss = asDictOf(await follow(dssValue));
+  if (!dss) return found;
+  for (const key of DSS_ARRAY_KEYS) await collectArray(entryOf(dss, key));
+
+  const vriContainer = asDictOf(await follow(entryOf(dss, 'VRI')));
+  if (vriContainer) {
+    for (const value of vriContainer.entries.values()) {
+      const vri = asDictOf(await follow(value));
+      if (!vri) continue;
+      for (const key of VRI_ARRAY_KEYS) await collectArray(entryOf(vri, key));
+      const ts = entryOf(vri, 'TS');
+      if (ts?.kind === 'ref') found.add(ts.objectNumber);
+    }
+  }
+  return found;
+}
+
+/* ------------------------------------------------------------------ *
  * public entry point
  * ------------------------------------------------------------------ */
 
@@ -355,7 +488,10 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
   const seen = new Map<number, XrefEntry>();
   const revisions: RevisionSummary[] = [];
 
-  walked.sections.forEach((section, index) => {
+  // The catalog in force: this section's trailer /Root, or the last one seen.
+  let root: CosObject | undefined;
+
+  for (const [index, section] of walked.sections.entries()) {
     const eof = indexOfBytes(bytes, '%%EOF', section.offset);
     const endOffset = eof < 0 ? null : eof + '%%EOF'.length;
     /** Changed objects before typing: a full save can hold six figures of them. */
@@ -402,6 +538,16 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
 
     for (const [objectNumber, entry] of section.entries) seen.set(objectNumber, entry);
 
+    // SPEC-VERIFY-VERIFY-INTEGRITY-003 (#42): what the DSS of *this* revision
+    // reaches is validation data, whatever its own /Type or keys say. Read
+    // through this revision's view, so an object later dropped from the DSS
+    // is still DSS data in the revision that wrote it.
+    root = section.trailer.entries.get('Root') ?? root;
+    const fromDss =
+      index > 0 && raw.length > 0
+        ? await dssObjectNumbers(new RevisionView(bytes, walked.origin, new Map(seen)), root)
+        : new Set<number>();
+
     // Typing means reading the object's raw bytes, so it is done for a bounded
     // candidate set rather than for every object of a full save. Candidates are
     // taken in object-number order with the section's own cross-reference
@@ -414,14 +560,15 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
       const peeked =
         entry.type === 'in-use' ? peekObject(bytes, walked.origin + entry.offset) : null;
       const bookkeeping = selfXref || peeked?.type === 'XRef' || peeked?.type === 'ObjStm';
+      const validationData = !bookkeeping && change !== 'freed' && fromDss.has(objectNumber);
       const item: RevisionObjectChange = {
         objectNumber,
         generation: generationOf(entry),
         change,
         type: peeked?.type ?? null,
         subtype: peeked?.subtype ?? null,
-        role: describeRole(peeked),
-        changeClass: classifyChange(peeked, bookkeeping),
+        role: validationData ? DSS_ROLE : describeRole(peeked),
+        changeClass: validationData ? 'signature' : classifyChange(peeked, bookkeeping),
         bookkeeping,
         inObjectStream: entry.type === 'compressed',
       };
@@ -456,7 +603,7 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
         .filter((range) => range.endOffset <= section.offset)
         .map((range) => range.fieldName),
     });
-  });
+  }
 
   return {
     revisions,
