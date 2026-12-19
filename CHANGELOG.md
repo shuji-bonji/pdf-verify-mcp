@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.40.0] - 2026-12-19
 
 Every tool. Added `SPEC-VERIFY-ARGUMENT-NAMES-005`, removed `-002` and `-003`, and changed `-004`.
 OpenSpec change `reject-legacy-arguments` (spec PR #71, pdf-agent-stack#75).
