@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- `validate_conformance` (native engine, `pdfua-1`): new rule `ua-fonts-embedded`
+  (ISO 14289-1, 7.21.4.1, `severity: "error"`). A font that renders text (any rendering mode
+  other than 3) without an embedded font program is now a violation, with its `BaseFont` in
+  `detail` (#58, `SPEC-VERIFY-VALIDATE-CONFORMANCE-017`, OpenSpec change `ua-fonts-embedded`).
+  - **What could not be detected before**: a tagged document drawn with an unembedded
+    Helvetica got 12 checked rules, 0 violations and `compliant: null`, although pdf-writer-mcp
+    had already warned that PDF/UA-1 requires embedding. `compliant` was never `true`, so the
+    verdict was not wrong, but a violation within pdf-lib's reach was missed.
+  - The check is the one PDF/A's `fonts-embedded` already used, moved to
+    `src/services/font-embedding.ts` and shared: Type0 fonts are judged through their
+    descendants, Type3 fonts are skipped, and a font used only in rendering mode 3 or not at all
+    is not a violation. When the content streams could not be read far enough to tell whether an
+    unembedded font is used, the rule is reported as not decided (`checked: false`, counted in
+    `skippedRules`) and `notes` says why, instead of passing or failing.
+  - The native PDF/UA-1 subset is 13 rules (was 12). PDF/UA-2 still runs 12: the
+    corresponding clause of ISO 14289-2 has not been checked against the text yet.
+  - **What still cannot be detected**: whether an embedded program actually contains every glyph
+    that is used, and the other font rules of 7.21. These stay with veraPDF.
+- PDF/UA `notes` now tell apart rules skipped because the document could not be decrypted from
+  rules that could not be decided for another reason.
+
 ### Fixed
 
 - `validate_conformance` no longer reports `authoritativeValidation.performed: true` for a

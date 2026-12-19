@@ -14,6 +14,7 @@ import {
   asArray,
   asDict,
   boolOf,
+  enumerateDicts,
   get,
   nameOf,
   numberOf,
@@ -24,6 +25,7 @@ import { type CosDict, type CosObject, type PdfDocument, readPageTree } from 'no
 import type { ParsedPdf } from '../types.js';
 import { logger } from '../utils/logger.js';
 import { extractPdfuaPart } from './conformance.js';
+import { checkFontsEmbedded } from './font-embedding.js';
 
 const CONTEXT = 'pdfua-validator';
 
@@ -94,7 +96,14 @@ interface Rule {
    * everything else is ciphertext and would produce false findings).
    */
   worksOnEncrypted?: boolean;
-  check: (ctx: RuleContext) => Promise<{ passed: boolean; detail: string | null }>;
+  /** `checked: false` = not decided (neither a pass nor a violation) */
+  check: (ctx: RuleContext) => Promise<RuleOutcome>;
+}
+
+interface RuleOutcome {
+  passed: boolean;
+  detail: string | null;
+  checked?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -423,6 +432,19 @@ const RULES: Rule[] = [
     },
   },
   {
+    // #58: the same check as PDF/A's fonts-embedded. Applied to PDF/UA-1 only:
+    // the corresponding clause of ISO 14289-2 has not been checked against the text yet.
+    ruleId: 'ua-fonts-embedded',
+    clause: 'ISO 14289-1, 7.21.4.1',
+    description: 'The font programs for all fonts used for rendering shall be embedded',
+    severity: 'error',
+    appliesToParts: [1],
+    check: async (ctx) => {
+      const { dicts } = await enumerateDicts(ctx.doc);
+      return checkFontsEmbedded(ctx.doc, dicts, 'PDF/UA');
+    },
+  },
+  {
     ruleId: 'ua-no-encryption-barrier',
     clause: 'ISO 14289-1, 7.16',
     description:
@@ -540,7 +562,7 @@ export async function validatePdfuaNative(
       continue;
     }
 
-    let outcome: { passed: boolean; detail: string | null };
+    let outcome: RuleOutcome;
     try {
       outcome = await rule.check(ctx);
     } catch (error) {
@@ -557,7 +579,7 @@ export async function validatePdfuaNative(
       description: rule.description,
       severity: rule.severity,
       passed: outcome.passed,
-      checked: true,
+      checked: outcome.checked ?? true,
       detail: outcome.detail,
     });
   }
@@ -568,9 +590,20 @@ export async function validatePdfuaNative(
     `Native engine checks a SUBSET of ISO 14289 (${results.length} rules) — passing does not certify accessibility.`,
     'Machine checks cannot judge whether alt text, reading order, or heading structure are semantically appropriate; human review remains necessary.',
   ];
-  if (skipped > 0) {
+  // Two kinds of "not checked": the whole document could not be decrypted, or
+  // one rule could not observe far enough (ua-fonts-embedded, #58).
+  const skippedForEncryption = options.undecrypted ? skipped : 0;
+  if (skippedForEncryption > 0) {
     notes.push(
-      `${skipped} rule(s) were NOT checked because the document is encrypted and could not be decrypted. Their absence from the violations is not evidence of conformance.`,
+      `${skippedForEncryption} rule(s) were NOT checked because the document is encrypted and could not be decrypted. Their absence from the violations is not evidence of conformance.`,
+    );
+  }
+  const undecided = options.undecrypted ? [] : results.filter((r) => !r.checked);
+  if (undecided.length > 0) {
+    notes.push(
+      `${undecided.length} rule(s) were NOT decided because the document could not be observed far enough: ${undecided
+        .map((r) => `${r.ruleId} (${r.detail ?? 'no detail'})`)
+        .join('; ')}. Their absence from the violations is not evidence of conformance.`,
     );
   }
 

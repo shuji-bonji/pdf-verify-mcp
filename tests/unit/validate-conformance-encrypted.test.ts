@@ -47,7 +47,7 @@ async function validate(file: string, password?: string) {
 describeQpdf('PDF/UA validation of encrypted documents (Issue #7)', () => {
   beforeAll(async () => {
     dir = await mkdtemp(join(tmpdir(), 'pdf-verify-enc-ua-'));
-    // A fully conformant tagged document (12/12 rules pass unencrypted)
+    // A fully conformant tagged document (13/13 rules pass unencrypted; ua-fonts-embedded since #58)
     await writeFile(join(dir, 'plain.pdf'), await buildUaPdf());
 
     const run = (args: string[]) => execFileSync('qpdf', args, { cwd: dir });
@@ -72,7 +72,7 @@ describeQpdf('PDF/UA validation of encrypted documents (Issue #7)', () => {
   it('SPEC-VERIFY-VALIDATE-CONFORMANCE-007 auto-decrypts permission-encrypted documents and checks every rule', async () => {
     const report = await validate('perm.pdf');
     expect(report.skippedRules).toBeUndefined();
-    expect(report.checkedRules).toBe(12);
+    expect(report.checkedRules).toBe(13);
     expect(report.violations).toEqual([]); // no false structure failures
     expect(report.compliant).toBeNull();
     expect(report.notes.join(' ')).toMatch(/decrypted before validation/);
@@ -88,7 +88,7 @@ describeQpdf('PDF/UA validation of encrypted documents (Issue #7)', () => {
 
   it('SPEC-VERIFY-VALIDATE-CONFORMANCE-008 reports structure rules as skipped when the password is unknown', async () => {
     const report = await validate('pw.pdf');
-    expect(report.skippedRules).toBe(11);
+    expect(report.skippedRules).toBe(12);
     expect(report.checkedRules).toBe(1); // ua-no-encryption-barrier only
     expect(report.violations).toEqual([]); // skipped ≠ failed
     expect(report.compliant).toBeNull();
@@ -98,7 +98,7 @@ describeQpdf('PDF/UA validation of encrypted documents (Issue #7)', () => {
   it('SPEC-VERIFY-VALIDATE-CONFORMANCE-007 validates fully when the correct password is supplied', async () => {
     const report = await validate('pw.pdf', 'secret');
     expect(report.skippedRules).toBeUndefined();
-    expect(report.checkedRules).toBe(12);
+    expect(report.checkedRules).toBe(13);
     expect(report.violations).toEqual([]);
   });
 
