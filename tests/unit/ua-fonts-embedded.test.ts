@@ -22,10 +22,14 @@ interface FontFixture {
   /** 内容ストリームで使う描画モード（Tr）。null なら内容ストリームでフォントを使わない */
   renderMode: number | null;
   baseFont?: string;
+  /** XMP の pdfuaid:part（既定は buildUaPdf の "1"） */
+  pdfuaPart?: string;
 }
 
 async function buildWithFont(fixture: FontFixture): Promise<Uint8Array> {
-  const doc = await PDFDocument.load(await buildUaPdf());
+  const doc = await PDFDocument.load(
+    await buildUaPdf(fixture.pdfuaPart ? { pdfuaPart: fixture.pdfuaPart } : {}),
+  );
   const { context } = doc;
   const baseFont = fixture.baseFont ?? 'Helvetica';
 
@@ -103,9 +107,40 @@ describe('ua-fonts-embedded（ISO 14289-1 §7.21.4.1・#58）', () => {
     expect(report.checkedRules).toBe(13);
   });
 
-  it('SPEC-VERIFY-VALIDATE-CONFORMANCE-017 PDF/UA-2 にはまだ当てない（ISO 14289-2 の条項を確かめていない）', async () => {
+  it('SPEC-VERIFY-VALIDATE-CONFORMANCE-019 PDF/UA-1 の違反の clause は変えない', async () => {
+    const report = await validate(await buildWithFont({ embedded: false, renderMode: 0 }));
+    const clauses = report.violations
+      .filter((v) => v.ruleId === 'ua-fonts-embedded')
+      .map((v) => v.clause);
+    expect(clauses).toEqual(['ISO 14289-1, 7.21.4.1']);
+  });
+});
+
+describe('ua-fonts-embedded を PDF/UA-2 にも当てる（ISO 14289-2 §8.4.5.5.1）', () => {
+  it('SPEC-VERIFY-VALIDATE-CONFORMANCE-019 PDF/UA-2 で埋め込まれていないフォントで描いた文書', async () => {
     const report = await validate(
-      await buildWithFont({ embedded: false, renderMode: 0 }),
+      await buildWithFont({ embedded: false, renderMode: 0, pdfuaPart: '2' }),
+      'pdfua-2',
+    );
+    const violation = report.violations.find((v) => v.ruleId === 'ua-fonts-embedded');
+    expect(violation).toBeDefined();
+    expect(violation?.clause).toBe('ISO 14289-2, 8.4.5.5.1');
+    expect(violation?.severity).toBe('error');
+    expect(violation?.detail).toContain('Helvetica');
+    expect(report.compliant).toBe(false);
+  });
+
+  it('SPEC-VERIFY-VALIDATE-CONFORMANCE-019 PDF/UA-2 でフォントがすべて埋め込まれている文書', async () => {
+    const report = await validate(
+      await buildWithFont({ embedded: true, renderMode: 0, pdfuaPart: '2' }),
+      'pdfua-2',
+    );
+    expect(report.violations.map((v) => v.ruleId)).not.toContain('ua-fonts-embedded');
+  });
+
+  it('SPEC-VERIFY-VALIDATE-CONFORMANCE-019 PDF/UA-2 でも描画モード 3 だけのフォントは違反にしない', async () => {
+    const report = await validate(
+      await buildWithFont({ embedded: false, renderMode: 3, pdfuaPart: '2' }),
       'pdfua-2',
     );
     expect(report.violations.map((v) => v.ruleId)).not.toContain('ua-fonts-embedded');

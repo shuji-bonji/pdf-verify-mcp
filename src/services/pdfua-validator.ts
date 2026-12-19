@@ -91,6 +91,11 @@ interface Rule {
   severity: 'error' | 'warning';
   appliesToParts?: number[];
   /**
+   * The clause for a part whose text says the same in another place (SPEC-VERIFY-VALIDATE-CONFORMANCE-019).
+   * Falls back to `clause`.
+   */
+  clauseByPart?: Record<number, string>;
+  /**
    * true when the rule can be evaluated on an encrypted document that could
    * not be decrypted (only the /Encrypt dictionary is guaranteed readable —
    * everything else is ciphertext and would produce false findings).
@@ -432,13 +437,14 @@ const RULES: Rule[] = [
     },
   },
   {
-    // #58: the same check as PDF/A's fonts-embedded. Applied to PDF/UA-1 only:
-    // the corresponding clause of ISO 14289-2 has not been checked against the text yet.
+    // #58: the same check as PDF/A's fonts-embedded. ISO 14289-2 §8.4.5.5.1 asks the same
+    // (font programs embedded, the standard 14 fonts included), so PDF/UA-2 gets it too (019).
     ruleId: 'ua-fonts-embedded',
     clause: 'ISO 14289-1, 7.21.4.1',
+    clauseByPart: { 2: 'ISO 14289-2, 8.4.5.5.1' },
     description: 'The font programs for all fonts used for rendering shall be embedded',
     severity: 'error',
-    appliesToParts: [1],
+    appliesToParts: [1, 2],
     check: async (ctx) => {
       const { dicts } = await enumerateDicts(ctx.doc);
       return checkFontsEmbedded(ctx.doc, dicts, 'PDF/UA');
@@ -547,11 +553,12 @@ export async function validatePdfuaNative(
 
   for (const rule of RULES) {
     if (rule.appliesToParts && !rule.appliesToParts.includes(flavour.part)) continue;
+    const clause = rule.clauseByPart?.[flavour.part] ?? rule.clause;
 
     if (options.undecrypted && !rule.worksOnEncrypted) {
       results.push({
         ruleId: rule.ruleId,
-        clause: rule.clause,
+        clause,
         description: rule.description,
         severity: rule.severity,
         passed: false,
@@ -575,7 +582,7 @@ export async function validatePdfuaNative(
     }
     results.push({
       ruleId: rule.ruleId,
-      clause: rule.clause,
+      clause,
       description: rule.description,
       severity: rule.severity,
       passed: outcome.passed,

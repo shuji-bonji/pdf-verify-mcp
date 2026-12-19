@@ -186,7 +186,7 @@ ISO 19005 は、XMP のプロパティを「スキーマが定義済み（XMP �
 
 ## PDF/UA 検証（v0.6）
 
-`flavour: "pdfua-1"`（または `"pdfua-2"`）を指定すると、ISO 14289 に対するアクセシビリティ準拠を検証します。veraPDF があれば `--flavour ua1` で委譲し、無ければ 13 のネイティブルールを実行します: `MarkInfo`/`Marked`・`StructTreeRoot`・`pdfuaid` 宣言・`/Lang`・`DisplayDocTitle`・文書タイトル・Figure の `/Alt`・画像のタグ付け・見出し階層・表の `TH`/`TR`・Link の `/Contents`・フォントの埋め込み（7.21.4.1。PDF/UA-1 だけ）・暗号化。タグは `/RoleMap` を解決した上で判定します。
+`flavour: "pdfua-1"`（または `"pdfua-2"`）を指定すると、ISO 14289 に対するアクセシビリティ準拠を検証します。veraPDF があれば `--flavour ua1` で委譲し、無ければ 13 のネイティブルールを実行します: `MarkInfo`/`Marked`・`StructTreeRoot`・`pdfuaid` 宣言・`/Lang`・`DisplayDocTitle`・文書タイトル・Figure の `/Alt`・画像のタグ付け・見出し階層・表の `TH`/`TR`・Link の `/Contents`・フォントの埋め込み（ISO 14289-1 の 7.21.4.1、ISO 14289-2 の 8.4.5.5.1）・暗号化。タグは `/RoleMap` を解決した上で判定します。
 
 PDF/UA のネイティブ違反には `severity` が付きます。`error` のみが不適合を確定でき、`warning` は人間の確認が必要な項目です。アクセシビリティは機械だけでは判定しきれません（alt テキストが**あるか**は検査できても、**適切か**は判定できません）。
 

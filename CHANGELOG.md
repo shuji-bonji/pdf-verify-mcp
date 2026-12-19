@@ -20,10 +20,18 @@ All notable changes to this project will be documented in this file.
     is not a violation. When the content streams could not be read far enough to tell whether an
     unembedded font is used, the rule is reported as not decided (`checked: false`, counted in
     `skippedRules`) and `notes` says why, instead of passing or failing.
-  - The native PDF/UA-1 subset is 13 rules (was 12). PDF/UA-2 still runs 12: the
-    corresponding clause of ISO 14289-2 has not been checked against the text yet.
+  - The native PDF/UA-1 subset is 13 rules (was 12).
   - **What still cannot be detected**: whether an embedded program actually contains every glyph
     that is used, and the other font rules of 7.21. These stay with veraPDF.
+- `validate_conformance` (native engine, `pdfua-2`): `ua-fonts-embedded` now runs for PDF/UA-2
+  too, with `clause: "ISO 14289-2, 8.4.5.5.1"` (`SPEC-VERIFY-VALIDATE-CONFORMANCE-019`, OpenSpec
+  change `ua2-fonts-embedded`). ISO 14289-2 §8.4.5.5.1 asks the same as ISO 14289-1 §7.21.4.1:
+  the font programs of the fonts used for rendering are embedded, the standard 14 fonts
+  included. The check itself is the one PDF/UA-1 uses; the PDF/UA-1 `clause` is unchanged.
+  - **What could not be detected before**: a PDF/UA-2 document drawn with an unembedded font
+    (pdf-writer-mcp's `tagged: true`, `pdfVersion: "2.0"` without `fontPath`) got no violation
+    from the native engine and `compliant: null`. It now gets `compliant: false`.
+  - The native PDF/UA-2 subset is 13 rules (was 12). With veraPDF installed nothing changes.
 - PDF/UA `notes` now tell apart rules skipped because the document could not be decrypted from
   rules that could not be decided for another reason.
 
