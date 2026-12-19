@@ -1,8 +1,8 @@
 /**
  * 引数の名前を camelCase にする（pdf-agent-stack#75）
  *
- * 0.38.0 は新しい名前を公開し、0.37.0 までの名前も受け付けて、受け付けたことを応答の
- * `content` の最後の項目と stderr に出す。次の minor で旧名を断る。
+ * 0.38.0 で新しい名前を公開し、0.38.0・0.39.0 は 0.37.0 までの名前も受け付けていた。
+ * 0.40.0 から旧名を断り、新しい名前を案内する（change `reject-legacy-arguments`）。
  * 応答の項目 `file_path`（SPEC-VERIFY-COMMON-OUTPUT-001）は変えない。
  */
 import { mkdtemp, writeFile } from 'node:fs/promises';
@@ -14,7 +14,7 @@ import { buildServer } from '../../src/server.js';
 import { createSignedPdf, createTestIdentity } from '../helpers/signed-pdf.js';
 
 let client: Client;
-const files = { signed: '', other: '' };
+const files = { signed: '' };
 
 type Content = Array<{ type: string; text?: string }>;
 
@@ -42,9 +42,7 @@ beforeAll(async () => {
   const dir = await mkdtemp(join(tmpdir(), 'pdf-verify-argument-names-'));
   const signed = await createSignedPdf(await createTestIdentity());
   files.signed = join(dir, 'signed.pdf');
-  files.other = join(dir, 'other.pdf');
   await writeFile(files.signed, signed);
-  await writeFile(files.other, signed);
 });
 
 describe('SPEC-VERIFY-ARGUMENT-NAMES-001 引数の名前は camelCase で書く', () => {
@@ -76,24 +74,22 @@ describe('SPEC-VERIFY-ARGUMENT-NAMES-001 引数の名前は camelCase で書く'
   });
 });
 
-describe('SPEC-VERIFY-ARGUMENT-NAMES-002 0.37.0 までの名前だけを渡されたときは、新しい名前として受け付けて印を出す', () => {
-  it('SPEC-VERIFY-ARGUMENT-NAMES-002 旧名で呼ぶと結果は同じで、最後の項目に新しい名前がある', async () => {
+describe('SPEC-VERIFY-ARGUMENT-NAMES-005 0.37.0 までの名前を渡されたときは、ファイルを開かずに断り、新しい名前を案内する', () => {
+  it('SPEC-VERIFY-ARGUMENT-NAMES-005 旧名だけで呼ぶと RENAMED_ARGUMENT で断られる', async () => {
     const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const fresh = await call('verify_integrity', {
-        filePath: files.signed,
-        responseFormat: 'json',
-      });
-      const legacy = await call('verify_integrity', {
+      const r = await call('verify_integrity', {
         file_path: files.signed,
         response_format: 'json',
       });
-      expect(legacy.isError).toBe(false);
-      expect(legacy.first).toBe(fresh.first);
-      expect(legacy.content.length).toBeGreaterThan(1);
-      const note = legacy.content[legacy.content.length - 1]?.text ?? '';
+      expect(r.isError).toBe(true);
+      expect(r.body.code).toBe('INVALID_ARGUMENT');
+      expect(r.body.retryable).toBe(true);
+      expect(r.body.detail?.reason).toBe('RENAMED_ARGUMENT');
+      expect(r.body.detail?.argument).toBe('filePath');
+      expect(r.body.detail?.legacyArgument).toBe('file_path');
       for (const word of ['file_path', 'filePath', 'response_format', 'responseFormat']) {
-        expect(note).toContain(word);
+        expect(r.body.error).toContain(word);
       }
       const logged = stderr.mock.calls.map((c) => c.join(' ')).join('\n');
       expect(logged).toContain('verify_integrity');
@@ -103,31 +99,31 @@ describe('SPEC-VERIFY-ARGUMENT-NAMES-002 0.37.0 までの名前だけを渡さ�
     }
   });
 
-  it('SPEC-VERIFY-ARGUMENT-NAMES-002 新しい名前で呼んだときは項目を足さない', async () => {
-    const r = await call('verify_integrity', { filePath: files.signed });
-    expect(r.isError).toBe(false);
-    expect(r.content).toHaveLength(1);
-  });
-});
-
-describe('SPEC-VERIFY-ARGUMENT-NAMES-003 新しい名前と旧名を両方渡されたときは、値が同じなら受け付け、違えば断る', () => {
-  it('SPEC-VERIFY-ARGUMENT-NAMES-003 値が違えば CONFLICTING_ARGUMENTS で断る', async () => {
-    const r = await call('verify_integrity', { filePath: files.signed, file_path: files.other });
+  it('SPEC-VERIFY-ARGUMENT-NAMES-005 新しい名前と旧名を同じ値で渡しても断られる', async () => {
+    const r = await call('verify_integrity', { filePath: files.signed, file_path: files.signed });
     expect(r.isError).toBe(true);
     expect(r.body.code).toBe('INVALID_ARGUMENT');
-    expect(r.body.retryable).toBe(true);
-    expect(r.body.detail?.reason).toBe('CONFLICTING_ARGUMENTS');
-    expect(r.body.detail?.argument).toBe('filePath');
+    expect(r.body.detail?.reason).toBe('RENAMED_ARGUMENT');
     expect(r.body.detail?.legacyArgument).toBe('file_path');
   });
 
-  it('SPEC-VERIFY-ARGUMENT-NAMES-003 値が同じなら受け付ける', async () => {
-    const r = await call('verify_integrity', { filePath: files.signed, file_path: files.signed });
-    expect(r.isError).toBe(false);
-    expect(r.content.length).toBeGreaterThan(1);
-    const note = r.content[r.content.length - 1]?.text ?? '';
-    expect(note).toContain('file_path');
-    expect(note).toContain('filePath');
+  it('SPEC-VERIFY-ARGUMENT-NAMES-005 next_actions の例は新しい名前でそのまま呼び直せる', async () => {
+    const r = await call('verify_integrity', { file_path: files.signed, response_format: 'json' });
+    const actions = r.body.next_actions as Array<{ example?: Record<string, unknown> }>;
+    const example = actions?.[0]?.example ?? {};
+    expect(Object.keys(example).sort()).toEqual(['filePath', 'responseFormat']);
+    const again = await call('verify_integrity', example);
+    expect(again.isError).toBe(false);
+    expect(Object.keys(again.body)[0]).toBe('file_path');
+    expect(again.body.file_path).toBe(files.signed);
+  });
+
+  it('SPEC-VERIFY-ARGUMENT-NAMES-005 存在しないファイルを旧名で渡しても、ファイルの検査より先に断る', async () => {
+    const r = await call('verify_integrity', { file_path: join(tmpdir(), 'no-such-file.pdf') });
+    expect(r.isError).toBe(true);
+    expect(r.body.detail?.reason).toBe('RENAMED_ARGUMENT');
+    expect(r.body.code).not.toBe('FILE_NOT_FOUND');
+    expect(r.body.code).not.toBe('DOC_NOT_FOUND');
   });
 });
 
@@ -138,7 +134,7 @@ describe('SPEC-VERIFY-ARGUMENT-NAMES-004 エラーと案内の文は、旧名で
       response_format: 'json',
     });
     expect(r.isError).toBe(true);
-    expect(r.body.detail?.reason).toBe('OUTSIDE_LOCATIONS');
+    expect(r.body.detail?.reason).toBe('RENAMED_ARGUMENT');
     expect(r.body.detail?.argument).toBe('filePath');
   });
 });

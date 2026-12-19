@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+Every tool. Added `SPEC-VERIFY-ARGUMENT-NAMES-005`, removed `-002` and `-003`, and changed `-004`.
+OpenSpec change `reject-legacy-arguments` (spec PR #71, pdf-agent-stack#75).
+
+### Removed
+
+- **The argument names used up to 0.37.0 are rejected** (pdf-agent-stack#75). 0.38.0 and 0.39.0
+  accepted them with a note at the end of `content`.
+  - A call that uses any old name (`file_path`, `response_format`, `check_revocation`,
+    `revocation_freshness`) is refused before the handler runs and before the file is opened,
+    also when the new name is given with the same value: `INVALID_ARGUMENT` (`retryable: true`)
+    with `detail.reason: "RENAMED_ARGUMENT"`, `detail.argument` (the new name) and
+    `detail.legacyArgument` (the first old name). The `error` text lists every old name with its
+    new name, and `next_actions[0].example` holds the same arguments with the new names. One line
+    with the tool name and the old names goes to stderr.
+  - `detail.reason: "CONFLICTING_ARGUMENTS"` is no longer returned: an old name is refused whatever
+    its value.
+  - The check runs before the schema check of the SDK. Without it, an old name would be refused by
+    the strict schema as an unknown key, and the caller would not learn the new name.
+  - The response field `file_path` is unchanged.
+
 ## [0.39.0] - 2026-12-19
 
 ### Added

@@ -241,13 +241,12 @@ MCP SDK がハンドラより前に拒む入力（スキーマに無いキーな
 
 0.38.0 から、snake_case だった 4 つの引数を、pdf-writer-mcp・pdf-reader-mcp 0.39.0 と同じ camelCase にしました: `file_path` → `filePath`、`response_format` → `responseFormat`、`check_revocation` → `checkRevocation`、`revocation_freshness` → `revocationFreshness`。1 語の引数（`password`・`policy`・`flavour` など）は変わりません。`tools/list` には新しい名前だけが出ます。**JSON の応答の最初の項目 `file_path` は、0.38.0 では変えていません。**
 
-**0.38.0 は旧名も受け付けます。** これまでのプロンプトや Skill はそのまま動きます。
+**0.40.0 から旧名を断ります。** 0.38.0・0.39.0 は旧名も受け付けていました。
 
-- 旧名で呼ぶと、結果は新しい名前で呼んだときと同じで、`content` の最後に text の項目が 1 つ増えます。その項目には旧名と新しい名前と、0.39.0 から旧名を受け付けないことを英語で書きます。stderr にも、ツール名と旧名を 1 行で書きます。
-- 新しい名前と旧名を同じ値で両方渡したときも、同じように受け付けます。違う値を渡したときは、ファイルを開かずに `INVALID_ARGUMENT` で断り、`detail.reason` に `"CONFLICTING_ARGUMENTS"`、`detail.argument` に新しい名前、`detail.legacyArgument` に旧名を書きます。
-- エラーの `detail.argument` と `next_actions[].example` のキーには、旧名で呼ばれたときも新しい名前を書きます。
-
-**0.39.0 では旧名を断ります。** 版を上げる前に、プロンプト・Skill・スクリプトの引数の名前を書き換えてください。
+- 旧名を 1 つでも渡すと、新しい名前を同じ値で一緒に渡していても、ファイルを開かずに `INVALID_ARGUMENT`（`retryable: true`）で断ります。`detail.reason` は `"RENAMED_ARGUMENT"`、`detail.argument` は新しい名前、`detail.legacyArgument` は旧名（2 つ以上あれば最初の 1 つ）です。`error` の文には、旧名と新しい名前の組をすべて書きます。
+- `next_actions[0].example` には、渡した引数のキーを新しい名前に置き換えたものが入ります。そのまま呼び直せます。
+- stderr に、ツール名と旧名を 1 行で書きます。
+- エラーの `detail.argument` と `next_actions[].example` のキーには、常に新しい名前を書きます。応答の項目 `file_path` は変わりません。
 
 ## インストール
 

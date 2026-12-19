@@ -7,7 +7,7 @@ import { handleStructuredError } from '../utils/error-handler.js';
 import { registerDetectPadesLevel } from './detect-pades-level.js';
 import { registerEvaluatePolicy } from './evaluate-policy.js';
 import { registerIdentifyConformance } from './identify-conformance.js';
-import { acceptingLegacyNames } from './legacy-arguments.js';
+import { rejectingLegacyNames } from './legacy-arguments.js';
 import { registerValidateClauses } from './validate-clauses.js';
 import { registerValidateConformance } from './validate-conformance.js';
 import { registerVerifyIntegrity } from './verify-integrity.js';
@@ -43,8 +43,8 @@ function withLocations(server: McpServer): McpServer {
 }
 
 export function registerAllTools(target: McpServer): void {
-  // 旧名の受け付け（0.38.0）がパスの解決より先に動く
-  const server = withLocations(acceptingLegacyNames(target));
+  // 旧名を断る層（0.40.0）がパスの解決より先に動く
+  const server = withLocations(rejectingLegacyNames(target));
   registerVerifySignatures(server);
   registerVerifyIntegrity(server);
   registerDetectPadesLevel(server);

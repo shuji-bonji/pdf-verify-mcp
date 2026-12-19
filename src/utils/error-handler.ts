@@ -33,8 +33,8 @@ export type InvalidArgumentReason =
   | 'RELATIVE_PATH'
   | 'NOT_A_FILE'
   | 'INVALID_FLAVOUR'
-  // 新しい引数の名前と旧名に違う値が渡された（0.38.0。SPEC-VERIFY-ARGUMENT-NAMES-003）
-  | 'CONFLICTING_ARGUMENTS'
+  // 0.37.0 までの引数の名前が渡された（0.40.0。SPEC-VERIFY-ARGUMENT-NAMES-005）
+  | 'RENAMED_ARGUMENT'
   | LocationReason;
 
 /**

@@ -253,13 +253,12 @@ Input that the MCP SDK rejects before the handler runs (for example a key the sc
 
 Since 0.38.0 the four snake_case arguments are camelCase, the same as pdf-writer-mcp and pdf-reader-mcp 0.39.0: `file_path` → `filePath`, `response_format` → `responseFormat`, `check_revocation` → `checkRevocation`, `revocation_freshness` → `revocationFreshness`. One-word arguments (`password`, `policy`, `flavour` …) are unchanged. `tools/list` shows only the new names. **The field `file_path` at the top of every JSON response is not renamed** in 0.38.0.
 
-**0.38.0 still accepts the old names**, so existing prompts and skills keep working:
+**Since 0.40.0 the old names are rejected.** 0.38.0 and 0.39.0 still accepted them.
 
-- A call that uses an old name gets the same result, plus one extra text item at the end of `content` that names the old and new names and says that the old names will be rejected from 0.39.0. The server also writes one line to stderr with the tool name and the old names.
-- When both the new name and the old name are given with the same value, the call is accepted the same way. With different values the call is refused before the file is opened: `INVALID_ARGUMENT` with `detail.reason: "CONFLICTING_ARGUMENTS"`, `detail.argument` (the new name) and `detail.legacyArgument` (the old name).
-- Error details (`detail.argument`) and the keys of `next_actions[].example` always use the new names, even when the call used an old one.
-
-**0.39.0 will reject the old names.** Rename them in prompts, skills and scripts before upgrading.
+- A call that uses any old name is refused before the file is opened, also when the new name is given with the same value: `INVALID_ARGUMENT` (`retryable: true`) with `detail.reason: "RENAMED_ARGUMENT"`, `detail.argument` (the new name) and `detail.legacyArgument` (the old name; the first one when there are several). The `error` text lists every old name with its new name.
+- `next_actions[0].example` holds the same arguments with the new names, so the call can be repeated as it is.
+- The server writes one line to stderr with the tool name and the old names.
+- Error details (`detail.argument`) and the keys of `next_actions[].example` always use the new names. The response field `file_path` is unchanged.
 
 ## Installation
 
