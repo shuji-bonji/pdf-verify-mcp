@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.41.0] - 2026-12-20
 
 `verify_signatures`. Added `SPEC-VERIFY-VERIFY-SIGNATURES-005`, `-006`, `-007` and
 `SPEC-VERIFY-COMMON-ERRORS-007`. OpenSpec change `range-read-signatures` (spec PR #73,
