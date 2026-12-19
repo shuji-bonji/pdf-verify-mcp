@@ -35,6 +35,8 @@ export type InvalidArgumentReason =
   | 'INVALID_FLAVOUR'
   // 0.37.0 までの引数の名前が渡された（0.40.0。SPEC-VERIFY-ARGUMENT-NAMES-005）
   | 'RENAMED_ARGUMENT'
+  // 範囲ごとに読んでいる途中でファイルが書き換わった（0.41.0。SPEC-VERIFY-COMMON-ERRORS-007）
+  | 'FILE_CHANGED'
   | LocationReason;
 
 /**
@@ -109,8 +111,9 @@ export function fileTooLargeError(sizeBytes: number, limitBytes: number): PdfVer
     "The limit is this server's own setting, not a limit of the PDF format (ISO 32000-2 " +
       `Annex C). To check this file, set the environment variable ${MAX_FILE_SIZE_ENV} (in MiB) ` +
       `to ${enough} or more in the configuration that starts this server, then start the server ` +
-      'again. Every tool of this server reads the whole file into memory, so memory use grows ' +
-      'with the file (about 2 to 4 times its size). This server has no tool that splits a PDF.',
+      'again. Every tool of this server except verify_signatures reads the whole file into ' +
+      'memory, so memory use grows with the file (about 2 to 4 times its size). This server has ' +
+      'no tool that splits a PDF.',
     undefined,
     [
       {
@@ -123,6 +126,33 @@ export function fileTooLargeError(sizeBytes: number, limitBytes: number): PdfVer
     ],
     { sizeBytes, limitBytes, envVar: MAX_FILE_SIZE_ENV },
   );
+}
+
+/** `error` の文に入れる語。 */
+export const FILE_CHANGED_MARK = 'changed while it was being read';
+
+/**
+ * 範囲ごとに読んでいる途中でファイルが書き換わった（SPEC-VERIFY-COMMON-ERRORS-007。
+ * pdf-reader-mcp の SPEC-READER-COMMON-ERRORS-010 と同じ形）。
+ *
+ * 🔴 `INTERNAL_ERROR` にしない。前半と後半が別のファイルから読まれた結果で判定しないために
+ *    止めたのであって、サーバーの故障ではない。読み直せば判定できるので `retryable: true`。
+ */
+export function fileChangedError(path: string, cause: string): PdfVerifyError {
+  return new PdfVerifyError(
+    `The input file "${path}" ${FILE_CHANGED_MARK}.`,
+    'INVALID_ARGUMENT',
+    'Call the same tool again once the file is no longer being written. The file is read in ' +
+      'parts, and parts read before and after the change would not belong to the same file.',
+    'FILE_CHANGED',
+    undefined,
+    { path, cause },
+  );
+}
+
+/** {@link fileChangedError} の例外か。検証の途中の catch で握りつぶさないために使う。 */
+export function isFileChanged(error: unknown): error is PdfVerifyError {
+  return error instanceof PdfVerifyError && error.reason === 'FILE_CHANGED';
 }
 
 /** `INVALID_ARGUMENT` を作る。理由は `detail.reason` に出る。 */

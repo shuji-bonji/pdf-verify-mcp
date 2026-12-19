@@ -25,18 +25,21 @@ function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
-async function generateRsaKeyPair(): Promise<CryptoKeyPair> {
+/** Key algorithm of a test identity (verify-signatures 006: RSA, RSA-PSS, ECDSA P-256). */
+export type KeyAlgorithm = 'rsa' | 'rsa-pss' | 'ecdsa-p256';
+
+async function generateKeyPair(algorithm: KeyAlgorithm = 'rsa'): Promise<CryptoKeyPair> {
   ensureCryptoEngine();
-  return (await webcrypto.subtle.generateKey(
-    {
-      name: 'RSASSA-PKCS1-v1_5',
-      hash: 'SHA-256',
-      publicExponent: new Uint8Array([1, 0, 1]),
-      modulusLength: 2048,
-    },
-    true,
-    ['sign', 'verify'],
-  )) as CryptoKeyPair;
+  const params =
+    algorithm === 'ecdsa-p256'
+      ? { name: 'ECDSA', namedCurve: 'P-256' }
+      : {
+          name: algorithm === 'rsa-pss' ? 'RSA-PSS' : 'RSASSA-PKCS1-v1_5',
+          hash: 'SHA-256',
+          publicExponent: new Uint8Array([1, 0, 1]),
+          modulusLength: 2048,
+        };
+  return (await webcrypto.subtle.generateKey(params, true, ['sign', 'verify'])) as CryptoKeyPair;
 }
 
 function cnAttribute(commonName: string): pkijs.AttributeTypeAndValue {
@@ -73,12 +76,14 @@ interface CertificateOptions {
   extKeyUsage?: string[];
   /** Add id-pkix-ocsp-nocheck (RFC 6960 §4.2.2.2.1) */
   ocspNoCheck?: boolean;
+  /** Key algorithm of the subject (default RSA PKCS#1 v1.5) */
+  keyAlgorithm?: KeyAlgorithm;
 }
 
 /** Create a certificate (self-signed when no issuer is given) */
 export async function createIdentity(options: CertificateOptions): Promise<TestIdentity> {
   ensureCryptoEngine();
-  const keys = await generateRsaKeyPair();
+  const keys = await generateKeyPair(options.keyAlgorithm);
 
   const certificate = new pkijs.Certificate();
   certificate.version = 2;
@@ -179,8 +184,9 @@ export async function createIdentity(options: CertificateOptions): Promise<TestI
 /** Generate an RSA-2048 key pair and a self-signed certificate */
 export async function createTestIdentity(
   commonName = 'pdf-verify-mcp test',
+  keyAlgorithm: KeyAlgorithm = 'rsa',
 ): Promise<TestIdentity> {
-  return createIdentity({ commonName });
+  return createIdentity({ commonName, keyAlgorithm });
 }
 
 /** Create a CA identity (BasicConstraints cA=true) */
@@ -389,6 +395,8 @@ export interface BuildPdfOptions {
   mutateCms?: (cms: Uint8Array) => Uint8Array;
   /** Extra material for the CMS signature */
   cms?: CmsSignatureExtras;
+  /** Add an unreferenced stream of this many bytes, to make the file large */
+  paddingBytes?: number;
 }
 
 export interface CmsSignatureExtras {
@@ -402,6 +410,8 @@ export interface CmsSignatureExtras {
   signingTime?: Date;
   /** genTime of the signature timestamp (default: now) */
   tsaGenTime?: Date;
+  /** Sign the content itself, without signed attributes (RFC 5652 §5.4) */
+  noSignedAttrs?: boolean;
 }
 
 function derToAsn1(der: Uint8Array): asn1js.AsnType {
@@ -493,6 +503,13 @@ function buildTemplate(options: BuildPdfOptions): PdfTemplate {
     if (parts.length > 0) {
       dssEntry = ` /DSS << ${parts.join(' ')} >>`;
     }
+  }
+
+  if (options.paddingBytes) {
+    extraObjects.push(
+      `${nextObj} 0 obj\n<< /Length ${options.paddingBytes} >>\nstream\n${' '.repeat(options.paddingBytes)}\nendstream\nendobj\n`,
+    );
+    nextObj++;
   }
 
   const streamContent = 'BT 72 720 Td (Hello pdf-verify) Tj ET';
@@ -612,7 +629,12 @@ export async function createCmsSignature(
     ],
   });
 
-  await signedData.sign(identity.privateKey, 0, 'SHA-256');
+  if (extras.noSignedAttrs) {
+    signedData.signerInfos[0].signedAttrs = undefined;
+    await signedData.sign(identity.privateKey, 0, 'SHA-256', toArrayBuffer(data));
+  } else {
+    await signedData.sign(identity.privateKey, 0, 'SHA-256');
+  }
 
   // Attach an RFC 3161 signature timestamp (unsigned attribute) if requested.
   // The timestamp covers the signature value.

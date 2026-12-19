@@ -35,6 +35,7 @@ import type {
   TrustResult,
   ValidationTime,
 } from '../types.js';
+import { isFileChanged } from '../utils/error-handler.js';
 import { capArray } from '../utils/truncation.js';
 import {
   extractCmsArtifacts,
@@ -42,7 +43,7 @@ import {
   verifyTimestampImprint,
   verifyTimestampToken,
 } from './cms-verifier.js';
-import { coversEntireFile, extractSignedBytes, keyNotDerived } from './pdf-parser.js';
+import { coversEntireFile, keyNotDerived } from './pdf-parser.js';
 import { diffRevisions } from './revision-diff.js';
 import {
   checkRevocation,
@@ -57,6 +58,7 @@ import {
   tagCrls,
   tagOcsps,
 } from './revocation.js';
+import { type SignedContent, signedContentOf } from './signed-content.js';
 import { loadTrustAnchors, loadTrustedOcspResponders } from './trust-store.js';
 
 function bytesAfterRange(fileSize: number, byteRange: number[] | null): number | null {
@@ -116,9 +118,9 @@ async function collectDocTimestampProofs(
   for (const sig of parsed.signatures) {
     if (!(sig.isDocumentTimestamp || sig.subFilter === SUB_FILTER.ETSI_RFC3161)) continue;
     if (sig.byteRange?.length !== 4 || !sig.contents || sig.contents.length === 0) continue;
-    let signedBytes: Uint8Array;
+    let signedBytes: SignedContent;
     try {
-      signedBytes = extractSignedBytes(parsed.bytes, sig.byteRange);
+      signedBytes = signedContentOf(parsed.input, sig.byteRange);
     } catch {
       continue;
     }
@@ -254,9 +256,9 @@ export async function verifySignatures(
     report.coversEntireFile = coversEntireFile(parsed.fileSize, sig.byteRange);
     report.bytesAfterSignedRange = bytesAfterRange(parsed.fileSize, sig.byteRange);
 
-    let signedBytes: Uint8Array;
+    let signedBytes: SignedContent;
     try {
-      signedBytes = extractSignedBytes(parsed.bytes, sig.byteRange);
+      signedBytes = signedContentOf(parsed.input, sig.byteRange);
     } catch (error) {
       report.verdict = Verdict.INVALID;
       notes.push(`ByteRange is invalid: ${error instanceof Error ? error.message : String(error)}`);
@@ -931,10 +933,11 @@ export async function detectPadesLevels(parsed: ParsedPdf): Promise<PadesLevelRe
 
     if (sig.byteRange && sig.contents?.length) {
       try {
-        const signedBytes = extractSignedBytes(parsed.bytes, sig.byteRange);
+        const signedBytes = signedContentOf(parsed.input, sig.byteRange);
         const cms = await verifyCms(sig.contents, signedBytes);
         hasSignatureTimestamp = cms.hasSignatureTimestamp;
-      } catch {
+      } catch (error) {
+        if (isFileChanged(error)) throw error;
         notes.push('CMS payload could not be analyzed for timestamp attributes.');
       }
 

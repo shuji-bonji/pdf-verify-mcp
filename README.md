@@ -210,7 +210,11 @@ The native subset stops where pdf-lib does. Rules needing content-stream analysi
 
 ## What raising the size limit costs (v0.37.0)
 
-The tools refuse a PDF larger than 200 MiB with `FILE_TOO_LARGE`. Set `PDF_VERIFY_MAX_FILE_SIZE_MB` (in MiB) where the server is started to change the limit. The tools read the whole file into memory, so memory use grows with the file. Peak resident memory measured on 0.36.2 with only the limit constant changed (Linux x64, Node 22.23.5, one call per server process; about 98 MiB right after start):
+The tools refuse a PDF larger than 200 MiB with `FILE_TOO_LARGE`. Set `PDF_VERIFY_MAX_FILE_SIZE_MB` (in MiB) where the server is started to change the limit. Every tool except `verify_signatures` reads the whole file into memory, so memory use grows with the file.
+
+**`verify_signatures` reads the file in parts (v0.41.0).** It opens the file through a byte source, reads only the objects it needs, and hashes the signed `/ByteRange` in pieces of at most 65,536 bytes without copying it. On a 190 MiB signed specimen (Linux x64, Node 22.23.5, the service called directly) the peak resident memory was 151–162 MiB, against 1,027 MiB on 0.40.0. A file whose cross-reference table has to be rebuilt (ISO 32000-2 Annex C) is still read whole. If the file changes while it is being read, the call returns `INVALID_ARGUMENT` with `detail.reason: "FILE_CHANGED"`.
+
+Peak resident memory measured on 0.36.2, before that change, with only the limit constant changed (Linux x64, Node 22.23.5, one call per server process; about 98 MiB right after start):
 
 | Tool | 99 MiB file | 199 MiB file |
 |---|---|---|
@@ -234,7 +238,7 @@ A failed call returns `isError: true` with a JSON body in the PDF family shape. 
 
 | `code` | When | `retryable` |
 |---|---|---|
-| `INVALID_ARGUMENT` | Missing or relative path, a path that is not a regular file, an unknown `flavour`. The reason is in `detail.reason` | `true` |
+| `INVALID_ARGUMENT` | Missing or relative path, a path that is not a regular file, an unknown `flavour`, or a file that changed while `verify_signatures` was reading it (`FILE_CHANGED`, with `detail.path` and `detail.cause`; v0.41.0). The reason is in `detail.reason` | `true` |
 | `DOC_NOT_FOUND` | No file at the path | `false` |
 | `INVALID_PDF` | The file breaks an ISO 32000 structural clause named in `error` (a text file or an empty file breaks §7.5.2). **A finding about the file, not a server failure** | `false` |
 | `ENCRYPTED_PDF` | Encryption stops the check. Supply `password`. A PDF/A check of a document whose key cannot be derived returns this whatever the engine (0.35.0); for a document whose key can be derived, `engine: "native"` runs the subset | `true` |

@@ -15,7 +15,6 @@ import {
   bytesOf,
   type DocumentScope,
   decodedBytes,
-  enumerateObjects,
   get,
   has,
   integerOf,
@@ -25,10 +24,21 @@ import {
   resolved,
   textOf,
 } from '@normativepdf/recover';
-import type { CosDict, CosObject, PdfDocument } from 'normativepdf';
+import {
+  ByteCursor,
+  type ByteInput,
+  type CosDict,
+  type CosObject,
+  isByteSource,
+  type PdfDocument,
+  parseObject,
+  TokenReader,
+} from 'normativepdf';
 import type { ParsedPdf, SignatureField } from '../types.js';
-import { assertReadablePdf, PdfVerifyError, toStructuralRefusal } from '../utils/error-handler.js';
+import { assertReadablePdf, isFileChanged, toStructuralRefusal } from '../utils/error-handler.js';
 import { logger } from '../utils/logger.js';
+import { type FileByteSource, openFileByteSource } from './file-byte-source.js';
+import { SIGNED_CHUNK_SIZE } from './signed-content.js';
 
 const CONTEXT = 'pdf-parser';
 
@@ -115,17 +125,43 @@ async function extractDocMdpPermission(doc: PdfDocument, sigDict: CosDict): Prom
 }
 
 /** Count occurrences of a byte pattern in a buffer */
-function countPattern(haystack: Uint8Array, pattern: string): number {
+function countPattern(input: ByteInput, pattern: string): number {
   const needle = new TextEncoder().encode(pattern);
+  if (!isByteSource(input)) return countIn(input, needle, 0, input.length).count;
+  // 読み口では 65,536 バイトずつ読み、境目にまたがる一致は次の塊の先頭で見つける
+  // （前の塊の終わりの needle.length - 1 バイトを足して読む）。重ならない数え方は
+  // 0.40.0 と同じ：一致の後は needle の長さだけ進む。
   let count = 0;
-  outer: for (let i = 0; i <= haystack.length - needle.length; i++) {
+  let from = 0;
+  for (let start = 0; start < input.length; start += SIGNED_CHUNK_SIZE) {
+    const begin = Math.max(from, start - (needle.length - 1));
+    const end = Math.min(input.length, start + SIGNED_CHUNK_SIZE);
+    const chunk = input.read(begin, end);
+    const found = countIn(chunk, needle, 0, chunk.length);
+    count += found.count;
+    from = found.count > 0 ? begin + found.next : from;
+  }
+  return count;
+}
+
+/** `bytes[from, to)` の中の、重ならない一致の数と、最後の一致の直後の位置。 */
+function countIn(
+  bytes: Uint8Array,
+  needle: Uint8Array,
+  from: number,
+  to: number,
+): { count: number; next: number } {
+  let count = 0;
+  let next = from;
+  outer: for (let i = from; i <= to - needle.length; i++) {
     for (let j = 0; j < needle.length; j++) {
-      if (haystack[i + j] !== needle[j]) continue outer;
+      if (bytes[i + j] !== needle[j]) continue outer;
     }
     count++;
     i += needle.length - 1;
+    next = i + 1;
   }
-  return count;
+  return { count, next };
 }
 
 /** Extract XMP metadata stream text from the document catalog */
@@ -166,9 +202,11 @@ async function decodeStreamArray(
  * `getObject` は呼ぶたびに値を作るので同一性では引けない。参照の番号で引く。
  * `/V` が直接辞書の場合は引けない —— その形は AcroForm の署名では実質使われない。
  */
-async function collectFieldNames(doc: PdfDocument): Promise<Map<number, string>> {
+async function collectFieldNames(
+  doc: PdfDocument,
+  objects: ReadonlyArray<{ object: CosObject }>,
+): Promise<Map<number, string>> {
   const names = new Map<number, string>();
-  const { objects } = await enumerateObjects(doc);
   for (const { object } of objects) {
     const dict = asDict(object);
     if (!dict) continue;
@@ -233,15 +271,47 @@ export async function parsePdf(filePath: string, options: ParseOptions = {}): Pr
   return parsePdfBytes(asBytes(await readFile(filePath)), options);
 }
 
+/**
+ * ファイルを読み口で開いて読む（SPEC-VERIFY-VERIFY-SIGNATURES-005。`verify_signatures`）。
+ * 壊れていない文書では、ファイル全体を 1 度に読まない。`source` は呼び出し側が閉じる。
+ * `parsed.bytes` を参照すると、そのときにファイル全体を読む。
+ */
+export async function parsePdfSource(
+  filePath: string,
+  options: ParseOptions = {},
+): Promise<{ parsed: ParsedPdf; source: FileByteSource }> {
+  await assertReadablePdf(filePath);
+  const source = await openFileByteSource(filePath);
+  try {
+    const parsed = await parsePdfInput(source, options).catch((error: unknown) => {
+      source.assertUnchanged();
+      throw error;
+    });
+    source.assertUnchanged();
+    return { parsed, source };
+  } catch (error) {
+    await source.close();
+    throw error;
+  }
+}
+
 /** Parse from in-memory bytes (used by tests) */
 export async function parsePdfBytes(
   bytes: Uint8Array,
   options: ParseOptions = {},
 ): Promise<ParsedPdf> {
+  return parsePdfInput(bytes, options);
+}
+
+/** 全体のバイト列か読み口から読む。どちらでも同じ答えを返す。 */
+export async function parsePdfInput(
+  input: ByteInput,
+  options: ParseOptions = {},
+): Promise<ParsedPdf> {
   let doc: PdfDocument;
   let scope: DocumentScope;
   try {
-    ({ doc, scope } = await openDocument(bytes, {
+    ({ doc, scope } = await openDocument(input, {
       password: options.password,
       onDebug: logger.debug,
     }));
@@ -255,11 +325,15 @@ export async function parsePdfBytes(
   const isEncrypted = scope.encrypted;
 
   const catalog = asDict(await doc.getCatalog().catch(() => null));
-  const fieldNames = await collectFieldNames(doc);
+  // 署名辞書と、署名フィールド（/FT と /V を持つ辞書）だけを読む
+  const candidates = await dictsWithKeys(doc, [
+    ['ByteRange', 'Contents'],
+    ['FT', 'V'],
+  ]);
+  const fieldNames = await collectFieldNames(doc, candidates);
   const signatures: SignatureField[] = [];
 
-  const { objects } = await enumerateObjects(doc);
-  for (const { objectNumber, object } of objects) {
+  for (const { objectNumber, object } of candidates) {
     const dict = asDict(object);
     if (!dict) continue;
     const type = nameOf(await resolved(doc, get(dict, 'Type')));
@@ -294,13 +368,19 @@ export async function parsePdfBytes(
 
   const dssEntry: CosObject | undefined = get(catalog, 'DSS');
   const dssDict = asDict(await resolved(doc, dssEntry));
+  let whole: Uint8Array | null = isByteSource(input) ? null : input;
   const parsed: ParsedPdf = {
-    bytes,
-    fileSize: bytes.length,
+    input,
+    // 読み口で開いた文書では、参照されたときにだけ全体を読む（verify_signatures は参照しない）
+    get bytes(): Uint8Array {
+      if (whole === null) whole = isByteSource(input) ? input.read(0, input.length) : input;
+      return whole;
+    },
+    fileSize: input.length,
     isEncrypted,
     decrypted: scope.authenticated && isEncrypted,
     signatures,
-    revisionCount: countPattern(bytes, 'startxref'),
+    revisionCount: countPattern(input, 'startxref'),
     hasDss: dssEntry !== undefined,
     hasVri: dssDict ? has(dssDict, 'VRI') : false,
     dss: dssDict
@@ -323,25 +403,60 @@ export async function parsePdfBytes(
   return parsed;
 }
 
-/** Concatenate the bytes covered by a ByteRange */
-export function extractSignedBytes(bytes: Uint8Array, byteRange: number[]): Uint8Array {
-  if (byteRange.length !== 4) {
-    throw new PdfVerifyError(
-      `Invalid ByteRange: expected 4 numbers, got ${byteRange.length}`,
-      'INVALID_BYTE_RANGE',
-    );
+/**
+ * 署名辞書・署名フィールドになりうる間接オブジェクトを、番号の順に読む。
+ *
+ * 0.40.0 は `enumerateObjects` ですべてのオブジェクトを `getObject` で読んでいた。
+ * normativepdf の文書は読んだオブジェクトを保存するので、ストリームの中身も含めて
+ * ファイルとほぼ同じ量をメモリーに持つことになる（SPEC-VERIFY-VERIFY-SIGNATURES-005）。
+ *
+ * ここでは、ファイルの中にあるオブジェクト（相互参照の種類 1）は、先頭の辞書だけを
+ * 字句として読み（ストリームの中身は読まない）、`/ByteRange` と `/Contents` を持つ
+ * 辞書（`keySets` のどれかの鍵をすべて持つもの）だけを `getObject` で読む
+ * （暗号化文書の文字列は `getObject` が復号する）。
+ * 辞書の鍵は名前で、暗号化されない（ISO 32000-2 §7.6.2）。先頭を読めなかったものは
+ * 0.40.0 と同じく `getObject` に任せる。オブジェクトストリームの中のもの（種類 2）は
+ * ストリームではないので、そのまま `getObject` で読む。
+ */
+async function dictsWithKeys(
+  doc: PdfDocument,
+  keySets: ReadonlyArray<readonly string[]>,
+): Promise<Array<{ objectNumber: number; object: CosObject }>> {
+  const found: Array<{ objectNumber: number; object: CosObject }> = [];
+  const numbers = [...doc.xref.keys()].sort((a, b) => a - b);
+  for (const objectNumber of numbers) {
+    if (objectNumber === 0) continue;
+    const entry = doc.xref.get(objectNumber);
+    if (!entry || entry.type === 'free' || entry.type === 'unknown') continue;
+    if (entry.type === 'in-use' && !headHasKeys(doc, entry.offset, keySets)) continue;
+    const generation = entry.type === 'in-use' ? entry.generation : 0;
+    try {
+      const object = await doc.getObject(objectNumber, generation);
+      if (object.kind !== 'null') found.push({ objectNumber, object });
+    } catch {
+      // 読めなかったものは数えない（0.40.0 の enumerateObjects と同じ）
+    }
   }
-  const [o1, l1, o2, l2] = byteRange;
-  if (o1 < 0 || l1 < 0 || o2 < 0 || l2 < 0 || o1 + l1 > bytes.length || o2 + l2 > bytes.length) {
-    throw new PdfVerifyError(
-      `ByteRange out of bounds for file of ${bytes.length} bytes`,
-      'INVALID_BYTE_RANGE',
-    );
+  return found;
+}
+
+/** 位置 `offset` の間接オブジェクトが、`keySets` のどれかの鍵をすべて持つ辞書でありうるか。 */
+function headHasKeys(
+  doc: PdfDocument,
+  offset: number,
+  keySets: ReadonlyArray<readonly string[]>,
+): boolean {
+  try {
+    const reader = new TokenReader(new ByteCursor(doc.input, doc.origin + offset));
+    reader.take(); // object number
+    reader.take(); // generation
+    reader.take(); // obj
+    const head = parseObject(reader);
+    return head.kind === 'dict' && keySets.some((keys) => keys.every((key) => has(head, key)));
+  } catch (error) {
+    if (isFileChanged(error)) throw error;
+    return true;
   }
-  const result = new Uint8Array(l1 + l2);
-  result.set(bytes.subarray(o1, o1 + l1), 0);
-  result.set(bytes.subarray(o2, o2 + l2), l1);
-  return result;
 }
 
 /** Whether a ByteRange covers the whole file except the /Contents gap */

@@ -592,7 +592,13 @@ export interface ConformanceReport {
 
 /** Low-level parse result of the whole document */
 export interface ParsedPdf {
-  bytes: Uint8Array;
+  /** 開いたもの: ファイル全体か、範囲ごとに読む読み口（SPEC-VERIFY-VERIFY-SIGNATURES-005） */
+  input: import('normativepdf').ByteInput;
+  /**
+   * ファイル全体。読み口で開いたときは、参照したときに全体を読む。
+   * 署名の検証は参照しない（`input` から範囲を読む）。
+   */
+  readonly bytes: Uint8Array;
   fileSize: number;
   /** true when the document uses PDF encryption */
   isEncrypted: boolean;

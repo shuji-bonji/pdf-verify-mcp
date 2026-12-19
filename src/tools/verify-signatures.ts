@@ -6,7 +6,8 @@ import { toReadingScope } from '@normativepdf/recover';
 import { z } from 'zod';
 import { MAX_SIGNATURES, ResponseFormat, RevocationMode } from '../constants.js';
 import { PdfToolInputShape, RevocationOptionShape } from '../schemas/common.js';
-import { keyNotDerived, parsePdf, SIGNATURES_NOT_READ_NOTE } from '../services/pdf-parser.js';
+import type { FileByteSource } from '../services/file-byte-source.js';
+import { keyNotDerived, parsePdfSource, SIGNATURES_NOT_READ_NOTE } from '../services/pdf-parser.js';
 import { verifySignatures } from '../services/verification-service.js';
 import type { SignatureVerificationResult } from '../types.js';
 import { handleStructuredError } from '../utils/error-handler.js';
@@ -86,8 +87,12 @@ Examples:
       },
     },
     async (params: VerifySignaturesInput) => {
+      let source: FileByteSource | null = null;
       try {
-        const parsed = await parsePdf(params.filePath, { password: params.password });
+        // SPEC-VERIFY-VERIFY-SIGNATURES-005: 読み口で開き、署名の対象は塊で読む
+        const opened = await parsePdfSource(params.filePath, { password: params.password });
+        source = opened.source;
+        const parsed = opened.parsed;
         // 🔴 0.21.0 で最上位を配列から辞書にした。署名の一覧と、その一覧が
         // どこまでを見たものかを、同じ場所で読めるようにするため。
         // v0.29.0 (#18): fields beyond MAX_SIGNATURES are not verified; the
@@ -98,6 +103,7 @@ Examples:
           revocationFreshnessSeconds: params.revocationFreshness,
           maxSignatures: MAX_SIGNATURES,
         });
+        source.assertUnchanged();
         // SPEC-VERIFY-VERIFY-SIGNATURES-001 (#31): without a key no field was
         // looked for — say so instead of returning an empty list.
         const result: SignatureVerificationResult = keyNotDerived(parsed)
@@ -128,6 +134,8 @@ Examples:
           content: [{ type: 'text' as const, text: JSON.stringify(err, null, 2) }],
           isError: true,
         };
+      } finally {
+        await source?.close();
       }
     },
   );

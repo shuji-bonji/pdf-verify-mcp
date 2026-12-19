@@ -2,6 +2,60 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+`verify_signatures`. Added `SPEC-VERIFY-VERIFY-SIGNATURES-005`, `-006`, `-007` and
+`SPEC-VERIFY-COMMON-ERRORS-007`. OpenSpec change `range-read-signatures` (spec PR #73,
+pdf-agent-stack#74).
+
+### Changed
+
+- **`verify_signatures` reads the file in parts instead of holding it whole** (pdf-agent-stack#74).
+  - The file is opened through a byte source (64 KiB blocks, the latest 64 kept). For a file
+    whose cross-reference sections can be read as written, no read asks for more than 65,536
+    bytes, and the signed `/ByteRange` is hashed in pieces of that size without being copied
+    into one array. Up to 0.40.0 the whole file was read with `readFile`, then the two ranges
+    were copied into a second array of nearly the same size.
+  - Signature fields and signature dictionaries are found by reading only the dictionary at the
+    head of each indirect object and loading the ones with `/ByteRange` and `/Contents` (or `/FT`
+    and `/V`). Up to 0.40.0 every object, stream contents included, was loaded and kept.
+  - Measured on a 190 MiB signed specimen (Linux x64, Node 22.23.5, the service called
+    directly): peak resident memory 151–162 MiB against 1,027 MiB on 0.40.0, and 0.9 s against
+    1.7–1.8 s. The other tools still read the whole file; with the second change above, their
+    peak on the same file went from 1,027 to 271 MiB when they verify signatures
+    (`evaluate_policy`).
+  - Still read whole: a file whose cross-reference table has to be rebuilt (ISO 32000-2
+    Annex C). The size limit (`PDF_VERIFY_MAX_FILE_SIZE_MB`, 200 MiB) is unchanged; whether it
+    should still apply to `verify_signatures` is decided in pdf-agent-stack#74.
+- **The signature is verified without pkijs `SignedData.verify`** (`SPEC-VERIFY-VERIFY-SIGNATURES-006`).
+  pkijs wants the whole detached content in memory. The same checks, in the same order, are now
+  made here: the signer certificate is looked up as pkijs does (issuer and serial number, or the
+  SHA-1 of the public key), the content digest is compared with the `messageDigest` attribute,
+  and the signature over the DER of the signed attributes (RFC 5652 §5.4) is checked with pkijs
+  `verifyWithPublicKey`. A signature without signed attributes is checked with `node:crypto`
+  `createVerify`, fed in pieces (RSA PKCS#1 v1.5, RSA-PSS, ECDSA).
+  - `verdict`, `cms.signatureVerified`, `cms.digestMatches` and `notes` are the same as 0.40.0
+    for RSA, RSA-PSS and ECDSA P-256 signatures with `ETSI.CAdES.detached` and
+    `adbe.pkcs7.detached`, with and without signed attributes, untouched, with a byte of the
+    signed range changed, and with the signing time changed; and for document and signature
+    timestamps (28 cases recorded on 0.40.0 before the change). The text of `cms.error` changes
+    where it was pkijs's.
+  - One change: an MD5 signature with signed attributes now needs the digest to match before
+    `cms.signatureVerified` can be `true`. 0.40.0 checked only the signature over the
+    attributes on that path (the digest was compared separately, in `digestMatches`).
+- **Timestamps** (`SPEC-VERIFY-VERIFY-SIGNATURES-007`). For a document timestamp, the TSTInfo
+  `messageImprint` is compared with the digest computed in pieces, and the TSA signature is
+  checked over the encapsulated TSTInfo; the digest of the signed range is computed once for
+  both.
+
+### Added
+
+- **`FILE_CHANGED`** (`SPEC-VERIFY-COMMON-ERRORS-007`). If the file changes size or modification
+  time while `verify_signatures` is reading it, or a read comes back short, the call returns
+  `INVALID_ARGUMENT` (`retryable: true`) with `detail.reason: "FILE_CHANGED"`, `detail.path` and
+  `detail.cause`, instead of a verdict computed from two different files. The same shape as
+  pdf-reader-mcp's `SPEC-READER-COMMON-ERRORS-010`.
+
 ## [0.40.0] - 2026-12-19
 
 Every tool. Added `SPEC-VERIFY-ARGUMENT-NAMES-005`, removed `-002` and `-003`, and changed `-004`.
