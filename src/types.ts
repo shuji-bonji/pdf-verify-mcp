@@ -2,7 +2,7 @@
  * Shared types for pdf-verify-mcp
  */
 
-import type { ReadingScope, XrefKind } from '@normativepdf/recover';
+import type { ReadingScope as RecoverReadingScope, XrefKind } from '@normativepdf/recover';
 import type { PadesLevel, RevocationStatus, TrustStatus, Verdict } from './constants.js';
 
 /**
@@ -11,7 +11,22 @@ import type { PadesLevel, RevocationStatus, TrustStatus, Verdict } from './const
  * 定義は `@normativepdf/recover`（ADR-0010）。回復方針と対で意味を持つので
  * そちらに置き、ここは再 export で受ける。**判定はあちらに書かない。**
  */
-export type { ReadingScope, XrefKind } from '@normativepdf/recover';
+export type { XrefKind } from '@normativepdf/recover';
+
+/**
+ * どこまで読んだか（判定ではない）。normativepdf の `ReadingScope` に、
+ * 作り直した相互参照表に無い参照先（SPEC-VERIFY-COMMON-OUTPUT-004）を足したもの。
+ */
+export interface ReadingScope extends RecoverReadingScope {
+  /**
+   * 相互参照表を作り直して読んだとき、読めたオブジェクトの中の間接参照が指していて、
+   * 作り直した表に無いオブジェクトの番号（昇順、最大 `MAX_MISSING_OBJECTS` 件）。
+   * 作り直さずに読めたとき、または参照先がすべてあるときは `[]`。
+   */
+  missingObjects: number[];
+  /** `missingObjects` を切ったときだけ置く */
+  missingObjectsTruncated?: Truncation;
+}
 
 /**
  * `verify_signatures` が返すもの。
@@ -47,7 +62,14 @@ export interface SignatureVerificationResult {
 export interface PadesLevelResult {
   /** どこまで読んだか。**判定ではない。** */
   scope: ReadingScope;
-  levels: PadesLevelReport[];
+  /**
+   * `null` when objects the file refers to are missing from the rebuilt table and
+   * no signature dictionary was found (SPEC-VERIFY-DETECT-PADES-LEVEL-002): the
+   * signatures could not be looked for. The reason is in `note`.
+   */
+  levels: PadesLevelReport[] | null;
+  /** Why `levels` is null */
+  note?: string;
   /** Set when more signatures exist than `MAX_SIGNATURES` (v0.29.0); the rest were not examined */
   levelsTruncated: Truncation | null;
 }
@@ -241,11 +263,17 @@ export interface IntegrityReport {
    * signature dictionary could be looked for (SPEC-VERIFY-COMMON-OUTPUT-003).
    */
   documentTimestampCount: number | null;
-  /** Signatures whose signed range is followed by additional bytes */
-  signaturesWithLaterChanges: {
-    fieldName: string | null;
-    bytesAfterSignedRange: number;
-  }[];
+  /**
+   * Signatures whose signed range is followed by additional bytes. `null` when
+   * objects the file refers to are missing from the rebuilt table and no
+   * signature dictionary was found (SPEC-VERIFY-COMMON-OUTPUT-005).
+   */
+  signaturesWithLaterChanges:
+    | {
+        fieldName: string | null;
+        bytesAfterSignedRange: number;
+      }[]
+    | null;
   /** DocMDP certification info when present */
   certification: {
     fieldName: string | null;
@@ -605,6 +633,11 @@ export interface ParsedPdf {
   /** true when encryption was successfully reversed (v0.5) */
   decrypted: boolean;
   signatures: SignatureField[];
+  /**
+   * 相互参照表を作り直したときに、参照されているのに表に無いオブジェクトの番号
+   * （昇順・全件）。作り直さなかったときは `[]`（SPEC-VERIFY-COMMON-OUTPUT-004）。
+   */
+  missingObjects: number[];
   revisionCount: number;
   hasDss: boolean;
   hasVri: boolean;

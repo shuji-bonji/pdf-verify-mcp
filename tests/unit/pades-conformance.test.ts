@@ -2,11 +2,10 @@
  * detect_pades_level / identify_conformance tests.
  */
 
-import { toReadingScope } from '@normativepdf/recover';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { PadesLevel } from '../../src/constants.js';
 import { identifyConformance } from '../../src/services/conformance.js';
-import { parsePdfBytes } from '../../src/services/pdf-parser.js';
+import { parsePdfBytes, readingScopeOf } from '../../src/services/pdf-parser.js';
 import { detectPadesLevels } from '../../src/services/verification-service.js';
 import { formatPadesReports } from '../../src/utils/formatter.js';
 import { createSignedPdf, createTestIdentity, type TestIdentity } from '../helpers/signed-pdf.js';
@@ -72,7 +71,7 @@ describe('detectPadesLevels', () => {
     const pdf = await createSignedPdf(identity);
     const parsed = await parsePdfBytes(pdf);
     const md = formatPadesReports({
-      scope: toReadingScope(parsed.scope),
+      scope: readingScopeOf(parsed.scope, parsed.missingObjects),
       levels: await detectPadesLevels(parsed),
     });
 
@@ -92,7 +91,7 @@ describe('detectPadesLevels', () => {
     doc.addPage([200, 200]);
     const parsed = await parsePdfBytes(await doc.save());
     const md = formatPadesReports({
-      scope: toReadingScope(parsed.scope),
+      scope: readingScopeOf(parsed.scope, parsed.missingObjects),
       levels: await detectPadesLevels(parsed),
     });
 

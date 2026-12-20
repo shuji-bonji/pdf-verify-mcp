@@ -7,7 +7,6 @@
  * services/policy-engine.ts. The judge is code; the narrative is the LLM.
  */
 import type { McpServer } from '@modelcontextprotocol/server';
-import { toReadingScope } from '@normativepdf/recover';
 import { z } from 'zod';
 import { MAX_SIGNATURES, ResponseFormat, RevocationMode, ValidationEngine } from '../constants.js';
 import { PdfToolInputShape, RevocationOptionShape } from '../schemas/common.js';
@@ -19,7 +18,9 @@ import {
   keyNotDerived,
   loadPdfDocument,
   parsePdf,
-  SIGNATURES_NOT_READ_NOTE,
+  readingScopeOf,
+  signaturesNotReadNote,
+  signaturesUnreachable,
 } from '../services/pdf-parser.js';
 import {
   evaluatePolicy,
@@ -167,10 +168,23 @@ Examples:
           content = null;
         }
 
-        // #31: without a key no signature field was looked for
-        const signaturesObserved = !keyNotDerived(parsed);
+        // #31: without a key no signature field was looked for.
+        // pdf-agent-stack#79 (SPEC-VERIFY-EVALUATE-POLICY-005): nor to the end when objects
+        // the file refers to are missing and no signature dictionary was found.
+        const notReadNote = signaturesNotReadNote(parsed);
+        const signaturesObserved = notReadNote === null;
         const evaluation = evaluatePolicy(
-          { signatures, integrity, pades, conformance, content, signaturesObserved },
+          {
+            signatures,
+            integrity,
+            pades,
+            conformance,
+            content,
+            signaturesObserved,
+            ...(signaturesUnreachable(parsed)
+              ? { signaturesNotReadCause: 'missing-objects' as const }
+              : {}),
+          },
           params.profile,
         );
         if (profile.longTermChecks && conformance === null) {
@@ -191,7 +205,7 @@ Examples:
         );
         const report = {
           // どこまで読んだかを先に置く。判定はそのあと。
-          scope: toReadingScope(parsed.scope),
+          scope: readingScopeOf(parsed.scope, parsed.missingObjects),
           ...evaluation,
           facts: {
             // SPEC-VERIFY-COMMON-OUTPUT-002: the same meaning as verify_integrity's.
@@ -206,7 +220,7 @@ Examples:
             // v0.29.0 (#18): the verdict above was computed over every
             // signature; only this listing is capped.
             signatures: signaturesObserved ? factSignatures.items : null,
-            ...(signaturesObserved ? {} : { note: SIGNATURES_NOT_READ_NOTE }),
+            ...(notReadNote === null ? {} : { note: notReadNote }),
             signaturesTruncated: factSignatures.truncated,
             revisionCount: integrity.revisionCount,
             incrementalUpdateCount: integrity.incrementalUpdateCount,
@@ -215,7 +229,7 @@ Examples:
             certification: integrity.certification,
             // SPEC-VERIFY-EVALUATE-POLICY-003 (#43): the same condition as the signature
             // facts. Without a key the DSS and the signature dictionaries were not read.
-            hasDss: signaturesObserved ? integrity.hasDss : null,
+            hasDss: keyNotDerived(parsed) ? null : integrity.hasDss,
             // normativeBasis も落とさず伝える。facts だけを読んで
             // 「PAdES B-LT 準拠」と書かれるのを防ぐため（Issue #9）
             padesLevels: signaturesObserved

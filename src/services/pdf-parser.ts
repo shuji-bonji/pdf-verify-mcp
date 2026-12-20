@@ -23,6 +23,7 @@ import {
   openDocument,
   resolved,
   textOf,
+  toReadingScope,
 } from '@normativepdf/recover';
 import {
   ByteCursor,
@@ -34,8 +35,8 @@ import {
   parseObject,
   TokenReader,
 } from 'normativepdf';
-import { maxFileSizeBytes } from '../constants.js';
-import type { ParsedPdf, SignatureField } from '../types.js';
+import { MAX_MISSING_OBJECTS, maxFileSizeBytes } from '../constants.js';
+import type { ParsedPdf, ReadingScope, SignatureField } from '../types.js';
 import { assertReadablePdf, isFileChanged, toStructuralRefusal } from '../utils/error-handler.js';
 import { logger } from '../utils/logger.js';
 import { type FileByteSource, openFileByteSource } from './file-byte-source.js';
@@ -237,6 +238,33 @@ export const SIGNATURES_NOT_READ_NOTE =
   '(ISO 32000-2 §7.6.4.3.2), so the signature fields could not be looked for. This is not a ' +
   'document without signatures. Supply the password parameter to read them.';
 
+/**
+ * 相互参照表を作り直した文書で、参照先が表に無く、署名の辞書が 1 つも見つからなかったか
+ * （SPEC-VERIFY-COMMON-OUTPUT-005、pdf-agent-stack#79）。このときの「署名が 0 件」は
+ * 「探しきれなかった」であって、「署名の無い文書」ではない。
+ */
+export function signaturesUnreachable(
+  parsed: Pick<ParsedPdf, 'missingObjects' | 'signatures'>,
+): boolean {
+  return parsed.missingObjects.length > 0 && parsed.signatures.length === 0;
+}
+
+/** Why signatures are `null` when {@link signaturesUnreachable} holds (SPEC-VERIFY-VERIFY-SIGNATURES-009). */
+export const SIGNATURES_UNREACHABLE_NOTE =
+  'The cross-reference table was rebuilt, and objects the file refers to are missing from it ' +
+  '(scope.missingObjects), so the signature fields could not be looked for to the end. This is ' +
+  'not a document without signatures: the file may have been cut short or damaged. Obtain the ' +
+  'complete file to tell whether it is signed.';
+
+/** 署名を探せなかった理由。探せたときは null（verify_signatures・evaluate_policy・detect_pades_level）。 */
+export function signaturesNotReadNote(
+  parsed: Pick<ParsedPdf, 'isEncrypted' | 'scope' | 'missingObjects' | 'signatures'>,
+): string | null {
+  if (keyNotDerived(parsed)) return SIGNATURES_NOT_READ_NOTE;
+  if (signaturesUnreachable(parsed)) return SIGNATURES_UNREACHABLE_NOTE;
+  return null;
+}
+
 export interface ParseOptions {
   /** Password for encrypted PDFs (empty string tries the user/permission key) */
   password?: string;
@@ -385,6 +413,7 @@ export async function parsePdfInput(
     isEncrypted,
     decrypted: scope.authenticated && isEncrypted,
     signatures,
+    missingObjects: await findMissingObjects(doc, scope),
     revisionCount: countPattern(input, 'startxref'),
     hasDss: dssEntry !== undefined,
     hasVri: dssDict ? has(dssDict, 'VRI') : false,
@@ -461,6 +490,92 @@ function headHasKeys(
   } catch (error) {
     if (isFileChanged(error)) throw error;
     return true;
+  }
+}
+
+/**
+ * 相互参照表を作り直したときに、読めたオブジェクトの中の間接参照が指していて、
+ * 作り直した表に無いオブジェクトの番号を昇順で返す（SPEC-VERIFY-COMMON-OUTPUT-004、
+ * pdf-agent-stack#79）。
+ *
+ * 定義されていないオブジェクトへの参照は null オブジェクトとして読む（ISO 32000-2
+ * §7.3.10）。ファイルの途中で切れていると、カタログが指す署名フィールドがこの形になり、
+ * 署名を探しても見つからない —— それを「署名の無い文書」と答えないための印にする。
+ *
+ * 作り直さずに読めた文書では表はファイルのものなので、何もしない（`[]`）。
+ * ファイルの中のオブジェクト（種類 1）は、先頭のオブジェクトだけを字句として読む
+ * （ストリームの中身は読まない。`dictsWithKeys` と同じ）。オブジェクトストリームの中の
+ * もの（種類 2）はそのまま `getObject` で読む。トレーラーの参照も見る。
+ */
+export async function findMissingObjects(
+  doc: PdfDocument,
+  scope: Pick<DocumentScope, 'reconstructed'>,
+): Promise<number[]> {
+  if (!scope.reconstructed) return [];
+  const missing = new Set<number>();
+  const absent = (objectNumber: number): boolean => {
+    const entry = doc.xref.get(objectNumber);
+    return entry === undefined || entry.type === 'free';
+  };
+  const visit = (object: CosObject): void => {
+    switch (object.kind) {
+      case 'ref':
+        if (absent(object.objectNumber)) missing.add(object.objectNumber);
+        return;
+      case 'array':
+        for (const item of object.items) visit(item);
+        return;
+      case 'dict':
+        for (const value of object.entries.values()) visit(value);
+        return;
+      case 'stream':
+        visit(object.dict);
+        return;
+      default:
+        return;
+    }
+  };
+  visit(doc.trailer);
+  for (const objectNumber of doc.xref.keys()) {
+    const entry = doc.xref.get(objectNumber);
+    if (!entry) continue;
+    if (entry.type === 'in-use') {
+      const head = readHead(doc, entry.offset);
+      if (head) visit(head);
+    } else if (entry.type === 'compressed') {
+      try {
+        visit(await doc.getObject(objectNumber, 0));
+      } catch (error) {
+        if (isFileChanged(error)) throw error;
+      }
+    }
+  }
+  return [...missing].sort((a, b) => a - b);
+}
+
+/** 7 ツールの `scope`: normativepdf の射程に、表に無い参照先を足す（SPEC-VERIFY-COMMON-OUTPUT-004）。 */
+export function readingScopeOf(scope: DocumentScope, missingObjects: number[]): ReadingScope {
+  const listed = missingObjects.slice(0, MAX_MISSING_OBJECTS);
+  return {
+    ...toReadingScope(scope),
+    missingObjects: listed,
+    ...(missingObjects.length > listed.length
+      ? { missingObjectsTruncated: { returned: listed.length, total: missingObjects.length } }
+      : {}),
+  };
+}
+
+/** 位置 `offset` の間接オブジェクトの先頭のオブジェクト（ストリームなら辞書まで）。読めなければ null。 */
+function readHead(doc: PdfDocument, offset: number): CosObject | null {
+  try {
+    const reader = new TokenReader(new ByteCursor(doc.input, doc.origin + offset));
+    reader.take(); // object number
+    reader.take(); // generation
+    reader.take(); // obj
+    return parseObject(reader);
+  } catch (error) {
+    if (isFileChanged(error)) throw error;
+    return null;
   }
 }
 

@@ -68,6 +68,10 @@ PDF の**真正性・準拠性検証**に特化した MCP サーバ — 電子�
 
 `responseFormat: "json"` の応答は、文字数では切りません。配列に件数の上限を掛け、切ったときは配列の隣に `{ returned, total }` を出します。`signatures` / `levels` は 32 件（`verify_signatures` は上限を超えた署名を検証しません。`evaluate_policy` は全署名を検証し、`facts.signatures` の一覧だけを切ります）、`revisions` は 32 件、`violations` / `results` は 200 件（`compliant`・`failedRules`・`violations`・`notDecided` の数は全件で数えます）。markdown の応答は 50,000 文字で切り、切ったことを本文に示します。
 
+## 途中で切れたファイルを「署名の無い文書」と答えない（0.44.0、pdf-agent-stack#79）
+
+相互参照表を作り直して読んだとき（`scope.reconstructed: true`）、7 ツールとも、ファイルの中から参照されているのにファイルに無いオブジェクトの番号を `scope.missingObjects` に書きます（最大 32 件。超えたときは `scope.missingObjectsTruncated` を置きます）。署名フィールドの前で切れたファイルでは、たとえば `missingObjects: [4]` になります。このとき署名の辞書が 1 つも見つからなければ、署名についての答えを空ではなく `null` にします。`signatures`・`levels`・`signatureCount`・`documentTimestampCount`・`signaturesWithLaterChanges` が `null` になり、「署名の無い文書ではない」という注記が付きます。`evaluate_policy` は `POL-CAUTION-UNSIGNED` の代わりに `POL-REVIEW-SIGNATURES-NOT-READ`（`human_review_required`）を発火させます。カタログまで辿れないファイルは、これまでどおり `INVALID_PDF` で断ります。
+
 ## `evaluate_policy` の内容目録（v0.30.0）
 
 `evaluate_policy` は、文書が持っている「動くもの」と「途中のもの」も数え、`facts.content` に

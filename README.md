@@ -79,6 +79,10 @@ bytes could be a form field's appearance stream (which P=2 permits) or a page's 
 
 A JSON response is never cut by length. Lists are capped instead, and every cut is reported next to the list as `{ returned, total }`: `signatures` / `levels` at 32 (`verify_signatures` does not verify the fields beyond the cap; `evaluate_policy` verifies all and caps only `facts.signatures`), `revisions` at 32, `violations` / `results` at 200 (counts such as `compliant`, `failedRules`, `violations`, `notDecided` cover all entries). A markdown response is cut at 50,000 characters with a visible marker.
 
+## A file cut short is not reported as unsigned (0.44.0, pdf-agent-stack#79)
+
+When the cross-reference table had to be rebuilt (`scope.reconstructed: true`), every tool lists in `scope.missingObjects` the objects that the file refers to but no longer holds (at most 32, with `scope.missingObjectsTruncated` past that). A file cut before its signature field typically shows `missingObjects: [4]`. If such a file yields no signature dictionary, the signature answers are `null`, not empty: `signatures`, `levels`, `signatureCount`, `documentTimestampCount` and `signaturesWithLaterChanges` are `null` with a note saying this is not a document without signatures, and `evaluate_policy` fires `POL-REVIEW-SIGNATURES-NOT-READ` (`human_review_required`) instead of `POL-CAUTION-UNSIGNED`. A file whose catalog cannot be reached is still refused with `INVALID_PDF`.
+
 ## Content inventory in `evaluate_policy` (v0.30.0)
 
 `evaluate_policy` also counts what the document carries that acts, or that is unfinished, and

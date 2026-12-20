@@ -127,6 +127,13 @@ export interface PolicyFacts {
    * that say "no signature" must stay silent. Absent = `true`.
    */
   signaturesObserved?: boolean;
+  /**
+   * Why the signature fields could not be looked for when `signaturesObserved`
+   * is `false`. `missing-objects`: the cross-reference table was rebuilt and
+   * objects the file refers to are missing from it, with no signature dictionary
+   * found (SPEC-VERIFY-EVALUATE-POLICY-005). Absent = the key could not be derived.
+   */
+  signaturesNotReadCause?: 'key-not-derived' | 'missing-objects';
 }
 
 export interface FiredRule {
@@ -236,10 +243,15 @@ const RULES: RuleDef[] = [
     // the opposite of "any missing evidence fires a rule" stated above.
     ruleId: 'POL-REVIEW-SIGNATURES-NOT-READ',
     verdict: 'human_review_required',
-    applies: (f) =>
-      signaturesObserved(f)
-        ? null
-        : 'Signatures could not be looked for: the document is encrypted and the key could not be derived without a password (ISO 32000-2 §7.6.4.3.2). Whether it is signed, and whether a signature holds, is unknown — supply the password',
+    applies: (f) => {
+      if (signaturesObserved(f)) return null;
+      // SPEC-VERIFY-EVALUATE-POLICY-005 (pdf-agent-stack#79): the reason names what
+      // actually stopped the search; a truncated file is not an encrypted one.
+      if (f.signaturesNotReadCause === 'missing-objects') {
+        return 'Signatures could not be looked for to the end: the cross-reference table was rebuilt and objects the file refers to are missing from it (scope.missingObjects), and no signature dictionary was found. The file may have been cut short or damaged — whether it is signed is unknown; obtain the complete file';
+      }
+      return 'Signatures could not be looked for: the document is encrypted and the key could not be derived without a password (ISO 32000-2 §7.6.4.3.2). Whether it is signed, and whether a signature holds, is unknown — supply the password';
+    },
   },
   {
     ruleId: 'POL-CAUTION-UNSIGNED',
@@ -481,10 +493,11 @@ export function evaluatePolicy(facts: PolicyFacts, profileId: PolicyProfileId): 
   // so only surface the otherwise-silent non-certified path here — closing the
   // gap where "something was added after signing" reached neither facts nor
   // advisories for ordinary signatures.
-  if (!facts.integrity.certification && facts.integrity.signaturesWithLaterChanges.length > 0) {
+  const laterChanges = facts.integrity.signaturesWithLaterChanges ?? [];
+  if (!facts.integrity.certification && laterChanges.length > 0) {
     advisories.push(
       'Content was added after signing (incremental update): ' +
-        `${facts.integrity.signaturesWithLaterChanges
+        `${laterChanges
           .map((c) => `${c.fieldName ?? '(unnamed)'}=+${c.bytesAfterSignedRange}B`)
           .join(', ')} — ` +
         'incremental updates are permitted in PDF, but the added content is not covered by that signature; review what was added',

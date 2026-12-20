@@ -259,6 +259,7 @@ describe('Result 行は「当てられた制約が 0 件」と「違反が 0 件
     objects: 12,
     encrypted: true,
     authenticated: false,
+    missingObjects: [],
   } as unknown as import('../../src/types.js').ReadingScope;
 
   const report = (results: { status: string; missing?: string }[]) =>

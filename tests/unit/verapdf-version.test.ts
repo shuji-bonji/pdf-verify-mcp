@@ -92,6 +92,7 @@ describe('formatConformanceValidation の版の位置', () => {
       objects: 7,
       encrypted: false,
       authenticated: true,
+      missingObjects: [],
     },
     engine: 'verapdf' as const,
     flavour: 'PDF/A-2b',

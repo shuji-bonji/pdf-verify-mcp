@@ -123,6 +123,16 @@ export function formatReadingScope(scope: ReadingScope): string[] {
         'file. It is not the table the file carries, and revision boundaries cannot be stated.**',
     );
   }
+  if (scope.missingObjects.length > 0) {
+    const total = scope.missingObjectsTruncated?.total ?? scope.missingObjects.length;
+    const more =
+      total > scope.missingObjects.length ? ` (first ${scope.missingObjects.length})` : '';
+    lines.push(
+      `  - **${total} object(s) the file refers to are missing from the rebuilt table${more}: ` +
+        `${scope.missingObjects.join(', ')}. What those objects hold was not read — ` +
+        'the file may have been cut short.**',
+    );
+  }
   if (scope.continuedPastStop) {
     lines.push(
       '  - The chain stopped before the end; reading continued from the `startxref` values, ' +
@@ -286,7 +296,7 @@ export function formatIntegrityReport(report: IntegrityReport): string {
   );
   lines.push(`- Last signature covers entire file: ${yesNo(report.lastSignatureCoversFile)}`);
   lines.push(`- DSS present: ${yesNo(report.hasDss)}`);
-  if (report.signaturesWithLaterChanges.length > 0) {
+  if (report.signaturesWithLaterChanges && report.signaturesWithLaterChanges.length > 0) {
     lines.push('', '## Changes after signing');
     for (const s of report.signaturesWithLaterChanges) {
       lines.push(
@@ -395,7 +405,9 @@ interface PolicyReportForFormat {
     revisionCount: number;
     incrementalUpdateCount: number;
     lastSignatureCoversFile: boolean | null;
-    signaturesWithLaterChanges: { fieldName: string | null; bytesAfterSignedRange: number }[];
+    signaturesWithLaterChanges:
+      | { fieldName: string | null; bytesAfterSignedRange: number }[]
+      | null;
     certification: {
       permission: number;
       violatedByLaterChanges: boolean;
@@ -454,7 +466,10 @@ export function formatPolicyReport(report: PolicyReportForFormat): string {
       if (p.level) lines.push(`- ${p.fieldName ?? '(unnamed)'}: ${p.level}`);
     }
   }
-  if (report.facts.signaturesWithLaterChanges.length > 0) {
+  if (
+    report.facts.signaturesWithLaterChanges &&
+    report.facts.signaturesWithLaterChanges.length > 0
+  ) {
     lines.push('', '## Post-signing changes');
     lines.push(
       `- Last signature covers entire file: ${yesNo(report.facts.lastSignatureCoversFile)}`,
@@ -513,6 +528,16 @@ export function formatPolicyReport(report: PolicyReportForFormat): string {
 export function formatPadesReports(result: PadesLevelResult): string {
   const reports = result.levels;
   const scope = formatReadingScope(result.scope);
+  if (reports === null) {
+    // SPEC-VERIFY-DETECT-PADES-LEVEL-002: not looked for to the end — not "none found"
+    return [
+      '# PAdES Level Detection',
+      '',
+      ...scope,
+      '',
+      `Signatures: not read. ${result.note ?? ''}`.trim(),
+    ].join('\n');
+  }
   if (reports.length === 0) {
     return [
       '# PAdES Level Detection',
