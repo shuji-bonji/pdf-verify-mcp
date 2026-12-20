@@ -23,6 +23,12 @@ export const ResponseFormatSchema = z
 export const PdfToolInputShape = {
   filePath: FilePathSchema,
   responseFormat: ResponseFormatSchema,
+  allowLargeFile: z
+    .boolean()
+    .optional()
+    .describe(
+      'true checks a file over the size limit (PDF_VERIFY_MAX_FILE_SIZE_MB) in this call only, up to the ceiling (PDF_VERIFY_MAX_FILE_SIZE_CEILING_MB, default 1024 MiB). Memory grows with the file. Ask the user first. Default false.',
+    ),
 };
 
 /**

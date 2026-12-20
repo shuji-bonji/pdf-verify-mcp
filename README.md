@@ -124,6 +124,7 @@ Values that decide locations and trust are set by whoever starts the server, not
 | Private hosts that revocation checks may contact | `PDF_VERIFY_PRIVATE_HOSTS` | `privateHosts` | Host names or IP addresses; the env var is comma-separated |
 | Maximum revocation response size | `PDF_VERIFY_MAX_REVOCATION_BYTES` | — | Bytes (default 33554432 = 32 MiB) |
 | Maximum size of a PDF the tools open | `PDF_VERIFY_MAX_FILE_SIZE_MB` | — | MiB (default 200). See "What raising the size limit costs" below (v0.37.0) |
+| Ceiling for a file opened with `allowLargeFile` | `PDF_VERIFY_MAX_FILE_SIZE_CEILING_MB` | — | MiB (default 1024). A value below the size limit means the size limit (v0.44.0) |
 
 ```json
 {
@@ -212,6 +213,8 @@ The native subset stops where pdf-lib does. Rules needing content-stream analysi
 
 The tools refuse a PDF larger than 200 MiB with `FILE_TOO_LARGE`. Set `PDF_VERIFY_MAX_FILE_SIZE_MB` (in MiB) where the server is started to change the limit. `verify_integrity`, `validate_conformance`, `validate_clauses` and `evaluate_policy` read the whole file into memory, so memory use grows with the file.
 
+**A file over the limit can be processed for one call with `allowLargeFile: true` (v0.44.0).** All 7 tools take `allowLargeFile` (boolean, default `false`). With `allowLargeFile: true`, a file over the limit is processed up to the ceiling, 1 GiB unless `PDF_VERIFY_MAX_FILE_SIZE_CEILING_MB` is set. The consent covers that call only; the server does not remember it. When a file over the limit was processed this way, the JSON response has `largeFile: { sizeBytes, limitBytes, ceilingBytes, consent: "argument" }` at the top level, and the markdown response starts with one line saying so. A file over the ceiling is refused even with `allowLargeFile: true` (`FILE_TOO_LARGE` with `detail.reason: "OVER_CEILING"`). The tools that read in parts apply this only when the cross-reference table has to be rebuilt. Asking the user through MCP elicitation is not implemented yet.
+
 **`detect_pades_level` and `identify_conformance` read the file in parts, like `verify_signatures` (v0.43.0).** They refuse a file by its size only when the cross-reference table has to be rebuilt. On a 300 MiB signed specimen the peak resident memory went from 453 to 227–237 MiB and from 437 to 164–208 MiB.
 
 **`verify_signatures` does not refuse a file by its size when it can read the file in parts (v0.42.0).** The limit applies only when the cross-reference table has to be rebuilt (ISO 32000-2 Annex C), which reads the whole file; such a file over the limit is refused before it is read. A 300 MiB signed specimen was verified with the default limit at a peak resident memory of 127–191 MiB.
@@ -247,7 +250,7 @@ A failed call returns `isError: true` with a JSON body in the PDF family shape. 
 | `INVALID_PDF` | The file breaks an ISO 32000 structural clause named in `error` (a text file or an empty file breaks §7.5.2). **A finding about the file, not a server failure** | `false` |
 | `ENCRYPTED_PDF` | Encryption stops the check. Supply `password`. A PDF/A check of a document whose key cannot be derived returns this whatever the engine (0.35.0); for a document whose key can be derived, `engine: "native"` runs the subset | `true` |
 | `WRONG_PASSWORD` | The supplied password is wrong | `true` |
-| `FILE_TOO_LARGE` | The file is over the size limit: 200 MiB unless `PDF_VERIFY_MAX_FILE_SIZE_MB` is set. `error` gives the size and the limit in bytes, `detail` has `sizeBytes`, `limitBytes` and `envVar`, and `next_actions` has `raise_size_limit` with a value that lets this file through. The limit is this server's setting, not a limit of the PDF format (v0.37.0; through 0.36.x the limit was a fixed 100 MiB and `retryable` was `false`) | `true` |
+| `FILE_TOO_LARGE` | The file is over the size limit: 200 MiB unless `PDF_VERIFY_MAX_FILE_SIZE_MB` is set. `error` gives the size and the limit in bytes, `detail` has `sizeBytes`, `limitBytes` and `envVar`, and `next_actions` has `allow_large_file` (call again with `allowLargeFile: true`) followed by `raise_size_limit` with a value that lets this file through; `detail.ceilingBytes` gives the ceiling (v0.44.0). Over the ceiling, `detail.reason` is `OVER_CEILING`, `detail` adds `ceilingBytes` and `ceilingEnvVar`, and `next_actions` has only `raise_size_ceiling`. The limit is this server's setting, not a limit of the PDF format (v0.37.0; through 0.36.x the limit was a fixed 100 MiB and `retryable` was `false`) | `true` |
 | `INVALID_BYTE_RANGE` | A signature's `/ByteRange` is malformed | `false` |
 | `VERAPDF_NOT_FOUND` / `VERAPDF_NOT_AVAILABLE` | `engine: "verapdf"` was asked for and veraPDF cannot be used | `true` |
 | `VERAPDF_NO_RESULT` | veraPDF ran and returned no validation result | `false` |

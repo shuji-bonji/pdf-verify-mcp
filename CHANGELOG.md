@@ -4,6 +4,31 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+All 7 tools. Added `SPEC-VERIFY-COMMON-ERRORS-008` and `SPEC-VERIFY-COMMON-ERRORS-009`. OpenSpec
+change `two-stage-size-limit` (spec PR #78, pdf-agent-stack#74).
+
+### Added
+
+- **`allowLargeFile` processes a file over the size limit for one call** (pdf-agent-stack#74).
+  - Before: a file over the limit (200 MiB, or `PDF_VERIFY_MAX_FILE_SIZE_MB`) was refused with
+    `FILE_TOO_LARGE`, and the only way through was to change the server's settings and restart
+    it.
+  - Now all 7 tools take `allowLargeFile` (boolean, default `false`). With `allowLargeFile: true`,
+    a file over the limit is processed up to the ceiling. The consent covers that call only.
+    The JSON response then has `largeFile: { sizeBytes, limitBytes, ceilingBytes, consent:
+    "argument" }` at the top level, and the markdown response starts with one line saying the
+    file was processed with the caller's consent. A file under the limit gets no `largeFile`.
+  - The ceiling is `PDF_VERIFY_MAX_FILE_SIZE_CEILING_MB` (MiB), 1,024 MiB when unset or not a
+    positive number; a value below the limit means the limit. A file over the ceiling is refused
+    even with `allowLargeFile: true`: `FILE_TOO_LARGE` with `detail.reason: "OVER_CEILING"`,
+    `detail.ceilingBytes` and `detail.ceilingEnvVar`, and `next_actions` with only
+    `raise_size_ceiling`.
+  - `FILE_TOO_LARGE` without `allowLargeFile` now lists `allow_large_file` before
+    `raise_size_limit` in `next_actions`, and adds `detail.ceilingBytes`.
+  - `verify_signatures`, `detect_pades_level` and `identify_conformance` apply this only when the
+    cross-reference table has to be rebuilt, as for the limit.
+  - Not yet: asking the user through MCP elicitation. That comes in a later change.
+
 `detect_pades_level` and `identify_conformance`. Added the capabilities `detect-pades-level`
 (`SPEC-VERIFY-DETECT-PADES-LEVEL-001`) and `identify-conformance`
 (`SPEC-VERIFY-IDENTIFY-CONFORMANCE-001`); modified `SPEC-VERIFY-COMMON-ERRORS-006`. OpenSpec

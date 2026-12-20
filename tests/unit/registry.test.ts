@@ -38,23 +38,32 @@ const EXPECTED_REQUIRED: Record<string, string[]> = {
   evaluate_policy: ['filePath'],
 };
 
-/** ツール名 -> 受け付ける引数の全部。黙って落ちた引数を捕まえる。 */
+/** ツール名 -> 受け付ける引数の全部。黙って落ちた引数を捕まえる。`allowLargeFile` は 0.44.0（COMMON-ERRORS-008） */
 const EXPECTED_PROPERTIES: Record<string, string[]> = {
   verify_signatures: [
     'filePath',
     'responseFormat',
+    'allowLargeFile',
     'checkRevocation',
     'revocationFreshness',
     'password',
   ],
-  verify_integrity: ['filePath', 'responseFormat'],
-  detect_pades_level: ['filePath', 'responseFormat'],
-  identify_conformance: ['filePath', 'responseFormat'],
-  validate_conformance: ['filePath', 'responseFormat', 'flavour', 'engine', 'password'],
-  validate_clauses: ['filePath', 'responseFormat', 'domains', 'given'],
+  verify_integrity: ['filePath', 'responseFormat', 'allowLargeFile'],
+  detect_pades_level: ['filePath', 'responseFormat', 'allowLargeFile'],
+  identify_conformance: ['filePath', 'responseFormat', 'allowLargeFile'],
+  validate_conformance: [
+    'filePath',
+    'responseFormat',
+    'allowLargeFile',
+    'flavour',
+    'engine',
+    'password',
+  ],
+  validate_clauses: ['filePath', 'responseFormat', 'allowLargeFile', 'domains', 'given'],
   evaluate_policy: [
     'filePath',
     'responseFormat',
+    'allowLargeFile',
     'profile',
     'checkRevocation',
     'revocationFreshness',

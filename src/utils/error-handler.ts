@@ -7,7 +7,14 @@
 
 import { stat } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
-import { MAX_FILE_SIZE_ENV, MIB, maxFileSizeBytes } from '../constants.js';
+import {
+  MAX_FILE_SIZE_CEILING_ENV,
+  MAX_FILE_SIZE_ENV,
+  MIB,
+  maxFileSizeBytes,
+  maxFileSizeCeilingBytes,
+} from '../constants.js';
+import { currentLargeFileScope, type LargeFileScope } from '../services/large-file.js';
 import { LocationError, type LocationReason, resolveReadPath } from '../services/locations.js';
 
 /**
@@ -37,6 +44,8 @@ export type InvalidArgumentReason =
   | 'RENAMED_ARGUMENT'
   // 範囲ごとに読んでいる途中でファイルが書き換わった（0.41.0。SPEC-VERIFY-COMMON-ERRORS-007）
   | 'FILE_CHANGED'
+  // allowLargeFile でも天井を超えるファイル（0.44.0。SPEC-VERIFY-COMMON-ERRORS-009。code は FILE_TOO_LARGE）
+  | 'OVER_CEILING'
   | LocationReason;
 
 /**
@@ -103,7 +112,12 @@ function formatSize(bytes: number): string {
  * 🔴 `example.env` の値は、大きさを MiB に直して切り上げた整数。判定は「上限より大きい」なので、
  *    大きさがちょうど整数の MiB のときもその値で通る。
  */
-export function fileTooLargeError(sizeBytes: number, limitBytes: number): PdfVerifyError {
+export function fileTooLargeError(
+  sizeBytes: number,
+  limitBytes: number,
+  /** `allowLargeFile: true` で処理できる天井（008）。渡すと `allow_large_file` を先に案内する */
+  ceilingBytes?: number,
+): PdfVerifyError {
   const enough = Math.ceil(sizeBytes / MIB);
   return new PdfVerifyError(
     `The file is ${formatSize(sizeBytes)}, over this server's limit of ${formatSize(limitBytes)}.`,
@@ -113,9 +127,22 @@ export function fileTooLargeError(sizeBytes: number, limitBytes: number): PdfVer
       `to ${enough} or more in the configuration that starts this server, then start the server ` +
       'again. Every tool of this server except verify_signatures reads the whole file into ' +
       'memory, so memory use grows with the file (about 2 to 4 times its size). This server has ' +
-      'no tool that splits a PDF.',
+      'no tool that splits a PDF.' +
+      (ceilingBytes === undefined
+        ? ''
+        : ` To check it once without restarting, call the same tool again with allowLargeFile: true (files up to ${formatSize(ceilingBytes)}).`),
     undefined,
     [
+      ...(ceilingBytes === undefined
+        ? []
+        : [
+            {
+              action: 'allow_large_file',
+              reason:
+                'Call the same tool again with the same arguments and allowLargeFile: true to check this file once without changing the server settings. Memory use grows with the file. Ask the user before doing so.',
+              example: { arguments: { allowLargeFile: true } },
+            },
+          ]),
       {
         action: 'raise_size_limit',
         reason:
@@ -124,8 +151,74 @@ export function fileTooLargeError(sizeBytes: number, limitBytes: number): PdfVer
         example: { env: { [MAX_FILE_SIZE_ENV]: String(enough) } },
       },
     ],
-    { sizeBytes, limitBytes, envVar: MAX_FILE_SIZE_ENV },
+    {
+      sizeBytes,
+      limitBytes,
+      envVar: MAX_FILE_SIZE_ENV,
+      ...(ceilingBytes === undefined ? {} : { ceilingBytes }),
+    },
   );
+}
+
+/**
+ * `allowLargeFile: true` でも天井を超えるファイル（SPEC-VERIFY-COMMON-ERRORS-009）。
+ * `next_actions` は `raise_size_ceiling` だけ。
+ */
+export function overCeilingError(
+  sizeBytes: number,
+  limitBytes: number,
+  ceilingBytes: number,
+): PdfVerifyError {
+  const enough = Math.ceil(sizeBytes / MIB);
+  return new PdfVerifyError(
+    `The file is ${formatSize(sizeBytes)}, over this server's ceiling of ${formatSize(ceilingBytes)} for checks with allowLargeFile.`,
+    'FILE_TOO_LARGE',
+    'allowLargeFile checks a file over the size limit only up to this ceiling. The ceiling is ' +
+      "this server's own setting, not a limit of the PDF format (ISO 32000-2 Annex C). To check " +
+      `this file, set the environment variable ${MAX_FILE_SIZE_CEILING_ENV} (in MiB) to ${enough} ` +
+      'or more in the configuration that starts this server, then start the server again.',
+    'OVER_CEILING',
+    [
+      {
+        action: 'raise_size_ceiling',
+        reason:
+          `Set ${MAX_FILE_SIZE_CEILING_ENV} (in MiB) to at least the value in example.env where ` +
+          'the server is started, restart the server, then call the same tool again.',
+        example: { env: { [MAX_FILE_SIZE_CEILING_ENV]: String(enough) } },
+      },
+    ],
+    {
+      sizeBytes,
+      limitBytes,
+      envVar: MAX_FILE_SIZE_ENV,
+      ceilingBytes,
+      ceilingEnvVar: MAX_FILE_SIZE_CEILING_ENV,
+    },
+  );
+}
+
+/**
+ * ファイルの大きさを基準と比べる（SPEC-VERIFY-COMMON-ERRORS-006・008・009）。
+ *
+ * - 基準以下なら何もしない
+ * - いまの呼び出しが `allowLargeFile: true` で天井以下なら、承諾のうえで処理することを書いて通す
+ * - `allowLargeFile: true` でも天井を超えるなら `OVER_CEILING` で断る
+ * - `allowLargeFile` が無ければ、`allow_large_file` を先に案内して断る
+ *
+ * `scope` は、呼び出しの中で作った読み口が、作ったときの入れ物を渡す。
+ */
+export function checkFileSize(
+  sizeBytes: number,
+  scope: LargeFileScope | undefined = currentLargeFileScope(),
+): void {
+  const limitBytes = maxFileSizeBytes();
+  if (sizeBytes <= limitBytes) return;
+  const ceilingBytes = maxFileSizeCeilingBytes();
+  if (scope?.allowLargeFile !== true) throw fileTooLargeError(sizeBytes, limitBytes, ceilingBytes);
+  if (sizeBytes > ceilingBytes) throw overCeilingError(sizeBytes, limitBytes, ceilingBytes);
+  if (!scope.largeFile || scope.largeFile.sizeBytes < sizeBytes) {
+    scope.largeFile = { sizeBytes, limitBytes, ceilingBytes, consent: 'argument' };
+  }
 }
 
 /** `error` の文に入れる語。 */
@@ -303,6 +396,5 @@ export async function assertReadablePdf(
     throw invalidArgument(`Not a regular file: ${filePath}`, 'NOT_A_FILE');
   }
   if (options.sizeLimit === false) return;
-  const limit = maxFileSizeBytes();
-  if (info.size > limit) throw fileTooLargeError(info.size, limit);
+  checkFileSize(info.size);
 }

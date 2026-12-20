@@ -50,6 +50,25 @@ export function maxFileSizeBytes(): number {
   return Math.floor((Number.isFinite(mb) && mb > 0 ? mb : DEFAULT_MAX_FILE_SIZE_MB) * MIB);
 }
 
+/** `allowLargeFile: true` で処理できる大きさの天井を決める環境変数（単位は MiB。SPEC-VERIFY-COMMON-ERRORS-009） */
+export const MAX_FILE_SIZE_CEILING_ENV = 'PDF_VERIFY_MAX_FILE_SIZE_CEILING_MB';
+
+/** 天井の既定（MiB）。pdf-agent-stack#74 で 2026-12-14 に 1 GiB と決めた */
+export const DEFAULT_MAX_FILE_SIZE_CEILING_MB = 1024;
+
+/**
+ * そのときの天井（バイト）。呼ぶたびに環境変数を読む。設定が無いとき・正の数でない値のときは
+ * 1,024 MiB。基準（`maxFileSizeBytes`）より小さい値のときは、基準を天井とする（009）。
+ */
+export function maxFileSizeCeilingBytes(): number {
+  const raw = process.env[MAX_FILE_SIZE_CEILING_ENV];
+  const mb = raw === undefined || raw.trim() === '' ? Number.NaN : Number(raw);
+  const ceiling = Math.floor(
+    (Number.isFinite(mb) && mb > 0 ? mb : DEFAULT_MAX_FILE_SIZE_CEILING_MB) * MIB,
+  );
+  return Math.max(maxFileSizeBytes(), ceiling);
+}
+
 /** Response format enum */
 export enum ResponseFormat {
   MARKDOWN = 'markdown',

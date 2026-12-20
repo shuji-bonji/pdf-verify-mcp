@@ -27,11 +27,8 @@
 import { fstatSync, readSync } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
 import type { ByteSource } from 'normativepdf';
-import {
-  fileChangedError,
-  fileTooLargeError,
-  type PdfVerifyError,
-} from '../utils/error-handler.js';
+import { checkFileSize, fileChangedError, PdfVerifyError } from '../utils/error-handler.js';
+import { currentLargeFileScope } from './large-file.js';
 
 /** 1 つの塊の大きさ（バイト）。 */
 export const FILE_BLOCK_SIZE = 64 * 1024;
@@ -54,6 +51,8 @@ export class FileByteSource implements ByteSource {
     private readonly mtimeMs: number,
     private readonly path: string,
     private readonly wholeReadLimit?: number,
+    /** 作った呼び出しの入れ物（`allowLargeFile` の承諾を見るため。SPEC-VERIFY-COMMON-ERRORS-008） */
+    private readonly scope = currentLargeFileScope(),
   ) {}
 
   read(start: number, end: number): Uint8Array {
@@ -62,8 +61,13 @@ export class FileByteSource implements ByteSource {
     const e = Math.max(s, Math.min(end, this.length));
     if (e === s) return new Uint8Array(0);
     if (this.wholeReadLimit !== undefined && e - s > this.wholeReadLimit) {
-      this.failure = fileTooLargeError(this.length, this.wholeReadLimit);
-      throw this.failure;
+      // 全体を読む直前（相互参照表の組み直し・parsed.bytes）。allowLargeFile: true なら天井まで通す
+      try {
+        checkFileSize(this.length, this.scope);
+      } catch (error) {
+        this.failure = error instanceof PdfVerifyError ? error : null;
+        throw error;
+      }
     }
     const size = this.blockSize;
     const first = Math.floor(s / size);

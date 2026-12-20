@@ -10,7 +10,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { MAX_FILE_SIZE_ENV, maxFileSizeBytes } from '../../src/constants.js';
+import {
+  MAX_FILE_SIZE_CEILING_ENV,
+  MAX_FILE_SIZE_ENV,
+  maxFileSizeBytes,
+  maxFileSizeCeilingBytes,
+} from '../../src/constants.js';
 import { buildServer } from '../../src/server.js';
 import { createSignedPdf, identityFor } from '../helpers/range-read-specimens.js';
 
@@ -33,6 +38,7 @@ const RANGE_READ_TOOLS: readonly string[] = [
 
 const MIB = 1024 * 1024;
 const saved = process.env[MAX_FILE_SIZE_ENV];
+const savedCeiling = process.env[MAX_FILE_SIZE_CEILING_ENV];
 
 // biome-ignore lint/suspicious/noExplicitAny: エラーの本文を項目ごとに見る
 type Body = any;
@@ -139,7 +145,15 @@ beforeAll(async () => {
   bigSize = (await stat(files.big)).size;
 });
 
-afterEach(() => setLimit(saved));
+function setCeiling(value: string | undefined) {
+  if (value === undefined) delete process.env[MAX_FILE_SIZE_CEILING_ENV];
+  else process.env[MAX_FILE_SIZE_CEILING_ENV] = value;
+}
+
+afterEach(() => {
+  setLimit(saved);
+  setCeiling(savedCeiling);
+});
 
 describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変えられ、FILE_TOO_LARGE は大きさと上限と変え方を書く', () => {
   it('対照: 設定が無いとき、1.2 MiB の文書は判定できる', async () => {
@@ -154,10 +168,12 @@ describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変�
     expect(res.isError).toBe(true);
     expect(res.body.code).toBe('FILE_TOO_LARGE');
     expect(res.body.retryable).toBe(true);
+    // 0.44.0 から天井（allowLargeFile で処理できる大きさ）も書く（COMMON-ERRORS-008）
     expect(res.body.detail).toEqual({
       sizeBytes: bigSize,
       limitBytes: 1048576,
       envVar: 'PDF_VERIFY_MAX_FILE_SIZE_MB',
+      ceilingBytes: 1073741824,
     });
     expect(res.body.error).toContain('1,048,576 bytes (1 MiB)');
     expect(res.body.error).toContain(`${bigSize.toLocaleString('en-US')} bytes`);
@@ -171,7 +187,13 @@ describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変�
     expect(res.body.code).toBe('FILE_TOO_LARGE');
     expect(res.body.error).toContain('1,048,577 bytes');
     expect(res.body.error).toContain('1,048,576 bytes');
+    // 0.44.0 から raise_size_limit の前に allow_large_file（COMMON-ERRORS-008）
     expect(res.body.next_actions).toEqual([
+      {
+        action: 'allow_large_file',
+        reason: expect.stringContaining('allowLargeFile'),
+        example: { arguments: { allowLargeFile: true } },
+      },
       {
         action: 'raise_size_limit',
         reason: expect.stringContaining('PDF_VERIFY_MAX_FILE_SIZE_MB'),
@@ -187,7 +209,8 @@ describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変�
   it('SPEC-VERIFY-COMMON-ERRORS-006 案内された値にすると同じファイルを判定できる', async () => {
     setLimit('1');
     const refused = await call('verify_integrity', { filePath: files.big });
-    const env = refused.body.next_actions[0].example.env;
+    const env = (refused.body.next_actions as Body[]).find((a) => a.action === 'raise_size_limit')
+      .example.env;
     setLimit(env.PDF_VERIFY_MAX_FILE_SIZE_MB);
     const res = await call('verify_integrity', { filePath: files.big });
     expect(res.body?.code).not.toBe('FILE_TOO_LARGE');
@@ -260,8 +283,13 @@ describe('SPEC-VERIFY-VERIFY-SIGNATURES-008 範囲ごとに読める文書は、
       sizeBytes: (await stat(files.rebuild)).size,
       limitBytes: 1048576,
       envVar: 'PDF_VERIFY_MAX_FILE_SIZE_MB',
+      ceilingBytes: 1073741824,
     });
-    expect(res.body.next_actions[0].action).toBe('raise_size_limit');
+    // 0.44.0 から raise_size_limit の前に allow_large_file（COMMON-ERRORS-008）
+    expect(res.body.next_actions.map((a: Body) => a.action)).toEqual([
+      'allow_large_file',
+      'raise_size_limit',
+    ]);
 
     // 対照: 上限を上げれば、組み直して読める
     setLimit(undefined);
@@ -318,5 +346,177 @@ describe.each([
     setLimit(undefined);
     const ok = await call(tool, { filePath: files.rebuild, responseFormat: 'json' });
     expect(ok.body?.code, ok.text).not.toBe('FILE_TOO_LARGE');
+  });
+});
+
+describe('SPEC-VERIFY-COMMON-ERRORS-008 基準を超えるファイルは allowLargeFile で 1 回ごとに承諾して処理する', () => {
+  /** 比べる値（largeFile 以外の本文） */
+  const withoutLargeFile = (body: Body) => {
+    const { largeFile: _, ...rest } = body;
+    return rest;
+  };
+
+  it('SPEC-VERIFY-COMMON-ERRORS-008 allowLargeFile を付けると基準を超えるファイルを処理する', async () => {
+    setCeiling(undefined);
+    setLimit(undefined);
+    const raised = await call('verify_integrity', { filePath: files.big, responseFormat: 'json' });
+    expect(raised.isError, raised.text).toBe(false);
+    expect(raised.body.largeFile).toBeUndefined();
+
+    setLimit('1');
+    const res = await call('verify_integrity', {
+      filePath: files.big,
+      responseFormat: 'json',
+      allowLargeFile: true,
+    });
+    expect(res.isError, res.text).toBe(false);
+    expect(res.body.largeFile).toEqual({
+      sizeBytes: bigSize,
+      limitBytes: 1048576,
+      ceilingBytes: 1073741824,
+      consent: 'argument',
+    });
+    expect(withoutLargeFile(res.body)).toEqual(raised.body);
+  });
+
+  it('SPEC-VERIFY-COMMON-ERRORS-008 markdown の先頭に、承諾のうえで処理したことを 1 行で書く', async () => {
+    setLimit('1');
+    const res = await call('verify_integrity', { filePath: files.big, allowLargeFile: true });
+    expect(res.isError, res.text).toBe(false);
+    const first = res.text.split('\n')[0];
+    expect(first).toContain('allowLargeFile');
+    expect(first).toContain(bigSize.toLocaleString('en-US'));
+    expect(first).toContain('1,048,576');
+  });
+
+  it('SPEC-VERIFY-COMMON-ERRORS-008 allowLargeFile が無ければ、呼び直す手を先に案内して断る', async () => {
+    setLimit('1');
+    const res = await call('verify_integrity', { filePath: files.big });
+    expect(res.body.code).toBe('FILE_TOO_LARGE');
+    expect(res.body.next_actions[0].action).toBe('allow_large_file');
+    expect(res.body.next_actions[0].example.arguments).toEqual({ allowLargeFile: true });
+    expect(res.body.next_actions[1].action).toBe('raise_size_limit');
+    expect(res.body.detail.ceilingBytes).toBe(1073741824);
+  });
+
+  it('SPEC-VERIFY-COMMON-ERRORS-008 承諾は次の呼び出しに持ち越さない', async () => {
+    setLimit('1');
+    const first = await call('verify_integrity', { filePath: files.big, allowLargeFile: true });
+    expect(first.isError, first.text).toBe(false);
+    const second = await call('verify_integrity', { filePath: files.big });
+    expect(second.body.code).toBe('FILE_TOO_LARGE');
+  });
+
+  it('SPEC-VERIFY-COMMON-ERRORS-008 基準以下のファイルには largeFile を置かない', async () => {
+    setLimit('1');
+    const res = await call('verify_integrity', {
+      filePath: files.exact,
+      responseFormat: 'json',
+      allowLargeFile: true,
+    });
+    expect(res.isError, res.text).toBe(false);
+    expect(res.body.largeFile).toBeUndefined();
+  });
+
+  it('SPEC-VERIFY-COMMON-ERRORS-008 7 ツールが allowLargeFile で基準を超えるファイルを処理する', async () => {
+    setLimit('1');
+    for (const tool of TOOLS) {
+      const filePath = RANGE_READ_TOOLS.includes(tool) ? files.rebuild : files.big;
+      const res = await call(tool, { filePath, responseFormat: 'json', allowLargeFile: true });
+      expect(res.body?.code, `${tool}: ${res.text}`).not.toBe('FILE_TOO_LARGE');
+      expect(res.body?.largeFile?.limitBytes, `${tool}: ${res.text}`).toBe(1048576);
+    }
+  });
+
+  it('SPEC-VERIFY-COMMON-ERRORS-008 範囲ごとに読むツールでも、組み直す文書を allowLargeFile で処理する', async () => {
+    setLimit(undefined);
+    const raised = await call('verify_signatures', {
+      filePath: files.rebuild,
+      responseFormat: 'json',
+    });
+    setLimit('1');
+    const res = await call('verify_signatures', {
+      filePath: files.rebuild,
+      responseFormat: 'json',
+      allowLargeFile: true,
+    });
+    expect(res.body?.code, res.text).not.toBe('FILE_TOO_LARGE');
+    expect(res.body.largeFile).toEqual({
+      sizeBytes: (await stat(files.rebuild)).size,
+      limitBytes: 1048576,
+      ceilingBytes: 1073741824,
+      consent: 'argument',
+    });
+    expect(withoutLargeFile(res.body)).toEqual(raised.body);
+  });
+
+  it('SPEC-VERIFY-COMMON-ERRORS-008 範囲ごとに読めた文書には largeFile を置かない', async () => {
+    setLimit('1');
+    const res = await call('verify_signatures', {
+      filePath: files.signedBig,
+      responseFormat: 'json',
+      allowLargeFile: true,
+    });
+    expect(res.isError, res.text).toBe(false);
+    expect(res.body.largeFile).toBeUndefined();
+  });
+});
+
+describe('SPEC-VERIFY-COMMON-ERRORS-009 天井は環境変数で決め、allowLargeFile でも超えない', () => {
+  it('SPEC-VERIFY-COMMON-ERRORS-009 天井を超えるファイルは allowLargeFile でも断る', async () => {
+    setLimit('1');
+    setCeiling('1');
+    const res = await call('verify_integrity', { filePath: files.big, allowLargeFile: true });
+    expect(res.isError).toBe(true);
+    expect(res.body.code).toBe('FILE_TOO_LARGE');
+    expect(res.body.detail.reason).toBe('OVER_CEILING');
+    expect(res.body.detail.ceilingBytes).toBe(1048576);
+    expect(res.body.detail.ceilingEnvVar).toBe('PDF_VERIFY_MAX_FILE_SIZE_CEILING_MB');
+    expect(res.body.detail.sizeBytes).toBe(bigSize);
+    expect(res.body.detail.limitBytes).toBe(1048576);
+    expect(res.body.next_actions.map((a: Body) => a.action)).toEqual(['raise_size_ceiling']);
+  });
+
+  it('SPEC-VERIFY-COMMON-ERRORS-009 案内された天井にすると同じファイルを処理できる', async () => {
+    setLimit('1');
+    setCeiling('1');
+    const res = await call('verify_integrity', { filePath: files.big, allowLargeFile: true });
+    const env = res.body.next_actions[0].example.env;
+    expect(Object.keys(env)).toEqual(['PDF_VERIFY_MAX_FILE_SIZE_CEILING_MB']);
+    setCeiling(env.PDF_VERIFY_MAX_FILE_SIZE_CEILING_MB);
+    const ok = await call('verify_integrity', { filePath: files.big, allowLargeFile: true });
+    expect(ok.isError, ok.text).toBe(false);
+  });
+
+  it('SPEC-VERIFY-COMMON-ERRORS-009 範囲ごとに読むツールでも、組み直す前に天井で断る', async () => {
+    setLimit('1');
+    setCeiling('1');
+    const res = await call('verify_signatures', {
+      filePath: files.rebuild,
+      allowLargeFile: true,
+    });
+    expect(res.body.code).toBe('FILE_TOO_LARGE');
+    expect(res.body.detail.reason).toBe('OVER_CEILING');
+  });
+
+  it('SPEC-VERIFY-COMMON-ERRORS-009 設定が無いときの天井は 1 GiB', () => {
+    setLimit(undefined);
+    setCeiling(undefined);
+    expect(maxFileSizeCeilingBytes()).toBe(1073741824);
+  });
+
+  it('SPEC-VERIFY-COMMON-ERRORS-009 正の数でない値は既定として扱う', () => {
+    setLimit(undefined);
+    for (const value of ['0', '-5', 'abc', '']) {
+      setCeiling(value);
+      expect(maxFileSizeCeilingBytes(), value).toBe(1073741824);
+    }
+  });
+
+  it('SPEC-VERIFY-COMMON-ERRORS-009 基準より小さい天井は基準にそろえる', () => {
+    setLimit('300');
+    setCeiling('100');
+    expect(maxFileSizeBytes()).toBe(314572800);
+    expect(maxFileSizeCeilingBytes()).toBe(314572800);
   });
 });

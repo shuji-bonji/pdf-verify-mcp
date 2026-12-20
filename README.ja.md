@@ -112,6 +112,7 @@ NonEmbeddedFonts・DevDepGS_*。
 | 失効確認で接続してよい社内ホスト | `PDF_VERIFY_PRIVATE_HOSTS` | `privateHosts` | ホスト名か IP アドレス。環境変数はカンマ区切り |
 | 失効確認の応答の上限 | `PDF_VERIFY_MAX_REVOCATION_BYTES` | — | バイト数（既定 33554432 = 32 MiB） |
 | ツールが開く PDF の大きさの上限 | `PDF_VERIFY_MAX_FILE_SIZE_MB` | — | MiB（既定 200）。下の「大きさの上限を上げると増えるもの」を参照（v0.37.0） |
+| `allowLargeFile` で開くファイルの天井 | `PDF_VERIFY_MAX_FILE_SIZE_CEILING_MB` | — | MiB（既定 1024）。上限より小さい値は上限として扱います（v0.44.0） |
 
 ```json
 {
@@ -200,6 +201,8 @@ PDF/UA のネイティブ違反には `severity` が付きます。`error` の�
 
 ツールは、200 MiB を超える PDF を `FILE_TOO_LARGE` で断ります。上限を変えるには、サーバーを起動する設定で `PDF_VERIFY_MAX_FILE_SIZE_MB`（単位は MiB）を設定します。`verify_integrity`・`validate_conformance`・`validate_clauses`・`evaluate_policy` はファイル全体をメモリーに読むので、使うメモリーはファイルの大きさとともに増えます。
 
+**上限を超えるファイルは、`allowLargeFile: true` を付けた呼び出しに限り処理します（v0.44.0）。** 7 ツールとも引数 `allowLargeFile`（真偽値、既定 `false`）を受け取ります。`allowLargeFile: true` のとき、上限を超えるファイルを天井まで処理します。天井は、`PDF_VERIFY_MAX_FILE_SIZE_CEILING_MB` を設定しなければ 1 GiB です。承諾はその 1 回の呼び出しだけに当て、サーバーは覚えません。上限を超えるファイルをこの方法で処理したときは、JSON の応答の最上位に `largeFile: { sizeBytes, limitBytes, ceilingBytes, consent: "argument" }` を置き、markdown の応答の先頭にそのことを 1 行で書きます。天井を超えるファイルは、`allowLargeFile: true` でも断ります（`FILE_TOO_LARGE`、`detail.reason: "OVER_CEILING"`）。範囲ごとに読むツールでは、相互参照表を組み直すときだけこの扱いになります。MCP の elicitation で利用者に尋ねる方法は、まだ入れていません。
+
 **`detect_pades_level` と `identify_conformance` も、`verify_signatures` と同じく範囲ごとに読みます（v0.43.0）。** 大きさで断るのは、相互参照表を組み直すときだけです。300 MiB の署名付きの検体で、最大の常駐メモリーは 453 → 227〜237 MiB、437 → 164〜208 MiB になりました。
 
 **`verify_signatures` は、範囲ごとに読めるファイルを大きさで断りません（v0.42.0）。** 上限と比べるのは、相互参照表を組み直す（ISO 32000-2 Annex C）ためにファイル全体を読むときだけで、そのときは読む前に断ります。300 MiB の署名付きの検体を既定の上限のまま検証でき、最大の常駐メモリーは 127〜191 MiB でした。
@@ -235,7 +238,7 @@ PDF/UA のネイティブ違反には `severity` が付きます。`error` の�
 | `INVALID_PDF` | ファイルが ISO 32000 の構造の条文に反している（条文は `error` にあります。テキストのファイルや 0 バイトのファイルは §7.5.2 に反します）。**サーバーの故障ではなく、文書についての所見です** | `false` |
 | `ENCRYPTED_PDF` | 暗号化のため判定を進めない。`password` を渡してください。鍵を導けない文書の PDF/A の判定は、エンジンにかかわらずこのコードになります（0.35.0）。鍵を導ける文書なら `engine: "native"` で内蔵の規則を当てられます | `true` |
 | `WRONG_PASSWORD` | 渡したパスワードが違う | `true` |
-| `FILE_TOO_LARGE` | ファイルが大きさの上限を超えた。上限は、`PDF_VERIFY_MAX_FILE_SIZE_MB` を設定しなければ 200 MiB です。`error` に大きさと上限をバイト数で、`detail` に `sizeBytes`・`limitBytes`・`envVar` を、`next_actions` に `raise_size_limit`（このファイルが通る値）を返します。上限はこのサーバーの設定で、PDF の形式の制限ではありません（v0.37.0。0.36.x までは上限が 100 MiB の固定で、`retryable` は `false` でした） | `true` |
+| `FILE_TOO_LARGE` | ファイルが大きさの上限を超えた。上限は、`PDF_VERIFY_MAX_FILE_SIZE_MB` を設定しなければ 200 MiB です。`error` に大きさと上限をバイト数で、`detail` に `sizeBytes`・`limitBytes`・`envVar` を、`next_actions` に `allow_large_file`（`allowLargeFile: true` で呼び直す）と `raise_size_limit`（このファイルが通る値）をこの順に返し、`detail.ceilingBytes` に天井を返します（v0.44.0）。天井を超えたときは、`detail.reason` が `OVER_CEILING` で、`detail` に `ceilingBytes`・`ceilingEnvVar` を足し、`next_actions` は `raise_size_ceiling` だけです。上限はこのサーバーの設定で、PDF の形式の制限ではありません（v0.37.0。0.36.x までは上限が 100 MiB の固定で、`retryable` は `false` でした） | `true` |
 | `INVALID_BYTE_RANGE` | 署名の `/ByteRange` が壊れている | `false` |
 | `VERAPDF_NOT_FOUND` / `VERAPDF_NOT_AVAILABLE` | `engine: "verapdf"` を指定したが veraPDF を使えない | `true` |
 | `VERAPDF_NO_RESULT` | veraPDF は動いたが判定の結果を返さなかった | `false` |
