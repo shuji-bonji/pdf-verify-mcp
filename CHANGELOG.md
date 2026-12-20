@@ -2,6 +2,33 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- **`validate_clauses` uses `@shuji-bonji/pdf-constraints` 0.8.0** (was 0.7.4). The other
+  dependencies are unchanged (`normativepdf` 0.12.0, `@normativepdf/recover` 0.2.1; `npm ls`
+  shows one copy of each).
+- **What it now detects:**
+  - **CT-ANNOT-16** (ISO 32000-2 §12.5.5, Table 170 `N`): an annotation whose appearance
+    dictionary `/AP` has no normal appearance `/N` — for example one with only `/R` and `/D`.
+    CT-ANNOT-3 only checks that `/AP` exists, so these passed before.
+  - **New domain `logical-structure`** (§14.7.5.4, the structural parent tree; #44). It is
+    applied when `domains` is omitted, so the domain list in the tool description now has four
+    entries.
+    - CT-STRUCT-1: a `StructParents` / `StructParent` key reached from a page that has no entry
+      in the parent tree. `actual` is the count, separately for pages, annotations and
+      XObjects, so "almost every key is gone" and "one key is missing" read differently.
+    - CT-STRUCT-2: `ParentTreeNextKey` that is not an integer greater than every key in use
+      (not applicable when absent).
+    - CT-STRUCT-3: an object with both `StructParent` and `StructParents`.
+    - CT-STRUCT-4: a key held both by a content stream (`StructParents`) and by an object
+      (`StructParent`), whose values would have to be an array and a reference at once.
+- **What it still does not detect:** keys shared by two content streams or by two objects
+  (§14.7.5.4 does not say keys are unique; the count is not in the response yet); objects that
+  no page reaches; annotation appearance streams; whether the elements the parent tree points
+  to match a downward walk of the structure tree (#85).
+
 ## [0.44.0] - 2026-12-20
 
 All 7 tools. Added `SPEC-VERIFY-COMMON-OUTPUT-004`, `SPEC-VERIFY-COMMON-OUTPUT-005`,
