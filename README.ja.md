@@ -198,7 +198,9 @@ PDF/UA のネイティブ違反には `severity` が付きます。`error` の�
 
 ## 大きさの上限を上げると増えるもの（v0.37.0）
 
-ツールは、200 MiB を超える PDF を `FILE_TOO_LARGE` で断ります。上限を変えるには、サーバーを起動する設定で `PDF_VERIFY_MAX_FILE_SIZE_MB`（単位は MiB）を設定します。`verify_signatures` 以外のツールはファイル全体をメモリーに読むので、使うメモリーはファイルの大きさとともに増えます。
+ツールは、200 MiB を超える PDF を `FILE_TOO_LARGE` で断ります。上限を変えるには、サーバーを起動する設定で `PDF_VERIFY_MAX_FILE_SIZE_MB`（単位は MiB）を設定します。`verify_integrity`・`validate_conformance`・`validate_clauses`・`evaluate_policy` はファイル全体をメモリーに読むので、使うメモリーはファイルの大きさとともに増えます。
+
+**`detect_pades_level` と `identify_conformance` も、`verify_signatures` と同じく範囲ごとに読みます（v0.43.0）。** 大きさで断るのは、相互参照表を組み直すときだけです。300 MiB の署名付きの検体で、最大の常駐メモリーは 453 → 227〜237 MiB、437 → 164〜208 MiB になりました。
 
 **`verify_signatures` は、範囲ごとに読めるファイルを大きさで断りません（v0.42.0）。** 上限と比べるのは、相互参照表を組み直す（ISO 32000-2 Annex C）ためにファイル全体を読むときだけで、そのときは読む前に断ります。300 MiB の署名付きの検体を既定の上限のまま検証でき、最大の常駐メモリーは 127〜191 MiB でした。
 

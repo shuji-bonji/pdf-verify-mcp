@@ -5,7 +5,8 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import { ResponseFormat } from '../constants.js';
 import { type PdfToolInput, PdfToolInputSchema } from '../schemas/common.js';
 import { identifyConformance } from '../services/conformance.js';
-import { parsePdf } from '../services/pdf-parser.js';
+import type { FileByteSource } from '../services/file-byte-source.js';
+import { parsePdfSource } from '../services/pdf-parser.js';
 import { handleStructuredError } from '../utils/error-handler.js';
 import { formatConformanceReport, renderBody } from '../utils/formatter.js';
 
@@ -41,9 +42,15 @@ Examples:
       },
     },
     async (params: PdfToolInput) => {
+      let source: FileByteSource | null = null;
       try {
-        const parsed = await parsePdf(params.filePath);
+        // SPEC-VERIFY-IDENTIFY-CONFORMANCE-001: 読み口で開き、ファイル全体を 1 度に読まない。
+        // 大きさの上限は、相互参照表を組み直すときだけ読み口が当てる
+        const opened = await parsePdfSource(params.filePath);
+        source = opened.source;
+        const parsed = opened.parsed;
         const report = identifyConformance(parsed);
+        source.assertUnchanged();
         const text = renderBody(
           params.responseFormat === ResponseFormat.JSON,
           params.filePath,
@@ -57,6 +64,8 @@ Examples:
           content: [{ type: 'text' as const, text: JSON.stringify(err, null, 2) }],
           isError: true,
         };
+      } finally {
+        await source?.close();
       }
     },
   );

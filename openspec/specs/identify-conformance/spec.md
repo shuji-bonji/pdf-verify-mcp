@@ -1,0 +1,30 @@
+---
+spec_id: VERIFY
+kind: tool
+introduced_by: range-read-pades-conformance
+---
+# identify-conformance Specification
+
+## Purpose
+`identify_conformance` ツールが、XMP 上の PDF/A・PDF/UA の宣言を識別するときの規則を定めます。この初版には、ファイルを範囲ごとに読み、全体を 1 度に読まないことだけを書きます（0.43.0、pdf-agent-stack#74）。判定の中身は既存のテストが固定しています。
+
+## Requirements
+
+### Requirement: SPEC-VERIFY-IDENTIFY-CONFORMANCE-001 identify_conformance はファイル全体を 1 度に読まない
+
+`identify_conformance` は、相互参照表を組み直さずに読める文書を、65,536 バイト以下の塊で読み、ファイル全体を 1 度に読まない（SHALL）。大きさの上限は SPEC-VERIFY-VERIFY-SIGNATURES-008 と同じに当てる（相互参照表を組み直す文書だけを、全体を読む前に `FILE_TOO_LARGE` で断る）（SHALL）。返す応答（`scope` と宣言の各項目）は、ファイル全体を読んだ場合と同じである（SHALL）。読んでいる途中でファイルが変われば、SPEC-VERIFY-COMMON-ERRORS-007 の `FILE_CHANGED` で止める（SHALL）。
+
+#### Scenario: 大きな PDF を塊で読む
+
+- **WHEN** 4 MiB を超える、XMP で PDF/A を宣言した PDF を `identify_conformance` に渡す
+- **THEN** 1 回に読む長さは 65,536 バイト以下で、応答はファイル全体を読んだ場合と同じ
+
+#### Scenario: 上限を超えても範囲ごとに読める文書は識別する
+
+- **WHEN** `PDF_VERIFY_MAX_FILE_SIZE_MB` を `1` にして、1 MiB を超える、相互参照表が壊れていない PDF を渡す
+- **THEN** `FILE_TOO_LARGE` にならず、応答は上限を上げて渡した場合と同じ
+
+#### Scenario: 相互参照表を組み直す文書は上限で断る
+
+- **WHEN** `PDF_VERIFY_MAX_FILE_SIZE_MB` を `1` にして、1 MiB を超え、`startxref` がどこも指していない PDF を渡す
+- **THEN** `code` は `FILE_TOO_LARGE`、`detail.limitBytes` は 1048576

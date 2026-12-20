@@ -24,6 +24,13 @@ const TOOLS = [
   'evaluate_policy',
 ] as const;
 
+/** 範囲ごとに読み、相互参照表を組み直すときだけ上限を当てるツール */
+const RANGE_READ_TOOLS: readonly string[] = [
+  'verify_signatures',
+  'detect_pades_level',
+  'identify_conformance',
+];
+
 const MIB = 1024 * 1024;
 const saved = process.env[MAX_FILE_SIZE_ENV];
 
@@ -190,8 +197,9 @@ describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変�
   it('SPEC-VERIFY-COMMON-ERRORS-006 7 ツールが同じ上限で断る', async () => {
     setLimit('1');
     for (const tool of TOOLS) {
-      // verify_signatures は範囲ごとに読むので、相互参照表を組み直す文書だけを断る（008）
-      const filePath = tool === 'verify_signatures' ? files.rebuild : files.big;
+      // 範囲ごとに読む 3 ツールは、相互参照表を組み直す文書だけを断る（VERIFY-SIGNATURES-008・
+      // DETECT-PADES-LEVEL-001・IDENTIFY-CONFORMANCE-001）
+      const filePath = RANGE_READ_TOOLS.includes(tool) ? files.rebuild : files.big;
       const res = await call(tool, { filePath });
       expect(res.body.code, tool).toBe('FILE_TOO_LARGE');
       expect(res.body.detail.limitBytes, tool).toBe(1048576);
@@ -273,8 +281,42 @@ describe('SPEC-VERIFY-VERIFY-SIGNATURES-008 範囲ごとに読める文書は、
 describe('SPEC-VERIFY-COMMON-ERRORS-005 retryable は code ごとに 1 つの値にする', () => {
   it('SPEC-VERIFY-COMMON-ERRORS-005 大きさの上限は環境変数で変えられるので再試行できる', async () => {
     setLimit('1');
-    const res = await call('identify_conformance', { filePath: files.big });
+    // 0.43.0 から identify_conformance は範囲ごとに読むので、全体を読む verify_integrity で確かめる
+    const res = await call('verify_integrity', { filePath: files.big });
     expect(res.body.code).toBe('FILE_TOO_LARGE');
     expect(res.body.retryable).toBe(true);
+  });
+});
+
+describe.each([
+  ['detect_pades_level', 'SPEC-VERIFY-DETECT-PADES-LEVEL-001'],
+  ['identify_conformance', 'SPEC-VERIFY-IDENTIFY-CONFORMANCE-001'],
+] as const)('%s は範囲ごとに読む（%s）', (tool, id) => {
+  /** 比べる値（パス以外の本文） */
+  const comparable = (body: Body) => {
+    const { file_path: _, ...rest } = body;
+    return rest;
+  };
+
+  it(`${id} 上限を超えても範囲ごとに読める文書は判定する`, async () => {
+    setLimit(undefined);
+    const raised = await call(tool, { filePath: files.signedBig, responseFormat: 'json' });
+    expect(raised.isError, raised.text).toBe(false);
+    setLimit('1');
+    const res = await call(tool, { filePath: files.signedBig, responseFormat: 'json' });
+    expect(res.isError, res.text).toBe(false);
+    expect(comparable(res.body)).toEqual(comparable(raised.body));
+  });
+
+  it(`${id} 相互参照表を組み直す文書は上限で断る`, async () => {
+    setLimit('1');
+    const res = await call(tool, { filePath: files.rebuild, responseFormat: 'json' });
+    expect(res.isError).toBe(true);
+    expect(res.body.code).toBe('FILE_TOO_LARGE');
+    expect(res.body.detail.limitBytes).toBe(1048576);
+    // 対照: 上限を上げれば、組み直して読める
+    setLimit(undefined);
+    const ok = await call(tool, { filePath: files.rebuild, responseFormat: 'json' });
+    expect(ok.body?.code, ok.text).not.toBe('FILE_TOO_LARGE');
   });
 });

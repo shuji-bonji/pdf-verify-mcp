@@ -134,7 +134,7 @@ introduced_by: family-error-contract
 
 ### Requirement: SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変えられ、FILE_TOO_LARGE は大きさと上限と変え方を書く
 
-7 ツールが開くファイルの大きさの上限は、環境変数 `PDF_VERIFY_MAX_FILE_SIZE_MB`（単位は MiB = 1,048,576 バイト）の値にし、設定が無いとき・正の数でない値のときは 200 MiB（209,715,200 バイト）にする（SHALL）。`verify_signatures` 以外の 6 ツールは、上限を超えるファイルを、中身を読む前に `FILE_TOO_LARGE` で断る（SHALL）。`verify_signatures` は SPEC-VERIFY-VERIFY-SIGNATURES-008 に従う（相互参照表を組み直す文書だけを、全体を読む前に断る）。`error` に大きさと上限をバイト数（3 桁ごとのコンマ）で書いて MiB の概数を括弧で添え、`hint` に環境変数の名前を書き、`detail` に `sizeBytes`・`limitBytes`・`envVar` を、`next_actions` に `raise_size_limit`（`example.env` に、このファイルが通る値）を書く（SHALL）。
+7 ツールが開くファイルの大きさの上限は、環境変数 `PDF_VERIFY_MAX_FILE_SIZE_MB`（単位は MiB = 1,048,576 バイト）の値にし、設定が無いとき・正の数でない値のときは 200 MiB（209,715,200 バイト）にする（SHALL）。`verify_integrity`・`validate_conformance`・`validate_clauses`・`evaluate_policy` は、上限を超えるファイルを、中身を読む前に `FILE_TOO_LARGE` で断る（SHALL）。範囲ごとに読む `verify_signatures`・`detect_pades_level`・`identify_conformance` は SPEC-VERIFY-VERIFY-SIGNATURES-008・DETECT-PADES-LEVEL-001・IDENTIFY-CONFORMANCE-001 に従う（相互参照表を組み直す文書だけを、全体を読む前に断る）。`error` に大きさと上限をバイト数（3 桁ごとのコンマ）で書いて MiB の概数を括弧で添え、`hint` に環境変数の名前を書き、`detail` に `sizeBytes`・`limitBytes`・`envVar` を、`next_actions` に `raise_size_limit`（`example.env` に、このファイルが通る値）を書く（SHALL）。
 
 #### Scenario: 上限を超えるファイルは、大きさと上限をバイト数で書く
 
@@ -153,7 +153,7 @@ introduced_by: family-error-contract
 
 #### Scenario: 7 ツールが同じ上限で断る
 
-- **WHEN** `PDF_VERIFY_MAX_FILE_SIZE_MB` を `1` にして、1 MiB を超える PDF を 7 ツールのそれぞれに渡す（`verify_signatures` には、相互参照表を組み直す PDF を渡す）
+- **WHEN** `PDF_VERIFY_MAX_FILE_SIZE_MB` を `1` にして、1 MiB を超える PDF を 7 ツールのそれぞれに渡す（`verify_signatures`・`detect_pades_level`・`identify_conformance` には、相互参照表を組み直す PDF を渡す）
 - **THEN** どのツールも `code` は `FILE_TOO_LARGE`、`detail.limitBytes` は 1048576
 
 #### Scenario: 設定が無いときの上限は 200 MiB
