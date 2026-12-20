@@ -2,6 +2,31 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- **`validate_clauses` uses `@shuji-bonji/pdf-constraints` 0.9.0** (was 0.8.0), with
+  `normativepdf` 0.14.0 (was 0.12.0) and `@normativepdf/recover` 0.2.2 (was 0.2.1). `npm ls`
+  shows one copy of each; pdf-constraints 0.9.0 pins the same two versions.
+- **What it now detects (#48):**
+  - **CT-ANNOT-17** (ISO 32000-2 §12.7.5.2.3 and §12.7.5.2.4): a check box or radio button
+    widget whose appearance state `/AS` does not match the field's value `/V`. `/FT`, `/Ff` and
+    `/V` are read through the field's `/Parent` chain (they are inheritable, Table 226). When
+    `/V` is absent, the value is `Off` (§12.7.5.2.4), so a widget whose `/AS` is an on state
+    fails. Push buttons are not applicable.
+- **What it still does not detect:** an `/AS` that is not a key of the `/N` appearance
+  subdictionary, `RadiosInUnison`, and `NoToggleToOff`. When the parent chain cannot be read
+  (an unreadable `/Parent`, a repeated reference, or more than 256 levels), CT-ANNOT-17 is not
+  applicable rather than a fail.
+
+### Acceptance
+
+- `npm test` 442 passed (36 skipped), `npm run typecheck`, `npm run check`.
+- pdf-constraints' fixtures through `validateClauses`: `synthetic-annot-bad.pdf` has one
+  CT-ANNOT-17 fail and 19 violations in total; `synthetic-annot-good.pdf` has 3 passes and
+  no violations.
+
 ## [0.45.0] - 2026-12-21
 
 ### Changed
