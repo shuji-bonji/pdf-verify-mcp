@@ -268,8 +268,14 @@ export const STRUCTURAL_REFUSAL_HINT =
  * Validate a local PDF file path and size before reading.
  *
  * 7 ツールとも、文書を開く前にここを通す（SPEC-VERIFY-COMMON-ERRORS-004）。
+ * `sizeLimit: false` は、パスだけを確かめて大きさを比べない。範囲ごとに読む
+ * `verify_signatures` が使う（SPEC-VERIFY-VERIFY-SIGNATURES-008。大きさは、
+ * ファイル全体を読む直前に読み口が比べる）。
  */
-export async function assertReadablePdf(filePath: string): Promise<void> {
+export async function assertReadablePdf(
+  filePath: string,
+  options: { sizeLimit?: boolean } = {},
+): Promise<void> {
   if (!filePath) {
     throw invalidArgument('File path is required', 'MISSING_PATH');
   }
@@ -296,6 +302,7 @@ export async function assertReadablePdf(filePath: string): Promise<void> {
   if (!info.isFile()) {
     throw invalidArgument(`Not a regular file: ${filePath}`, 'NOT_A_FILE');
   }
+  if (options.sizeLimit === false) return;
   const limit = maxFileSizeBytes();
   if (info.size > limit) throw fileTooLargeError(info.size, limit);
 }

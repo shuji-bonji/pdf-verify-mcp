@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.42.0] - 2026-12-20
+
+`verify_signatures`. Added `SPEC-VERIFY-VERIFY-SIGNATURES-008`; modified
+`SPEC-VERIFY-COMMON-ERRORS-006`. OpenSpec change `lift-size-limit-range-read` (spec PR #75,
+pdf-agent-stack#74).
+
+### Changed
+
+- **`verify_signatures` no longer refuses a file by its size when the file can be read in
+  parts** (pdf-agent-stack#74). Since 0.41.0 it reads such a file in blocks of at most 65,536
+  bytes, but the 200 MiB limit (`PDF_VERIFY_MAX_FILE_SIZE_MB`) was still checked before opening.
+  - The limit is now checked only when the whole file would be read at once: when the
+    cross-reference table has to be rebuilt (ISO 32000-2 Annex C). Such a file over the limit is
+    refused with the same `FILE_TOO_LARGE` (`error`, `hint`, `detail`, `next_actions`) before it
+    is read. The path checks still come first.
+  - Measured on a 300 MiB signed specimen with the default limit (Linux x64, Node 22.23.5, one
+    call through MCP): `valid`, peak resident memory 127–191 MiB, 1.3–1.5 s. Up to 0.41.0 the
+    call returned `FILE_TOO_LARGE`. The same file with a broken `startxref` is refused in 23 ms
+    at 107 MiB.
+  - Not changed: the other six tools, and the signature verification inside `evaluate_policy`,
+    still refuse a file over the limit before reading it, because they read the whole file.
+
 ## [0.41.0] - 2026-12-20
 
 `verify_signatures`. Added `SPEC-VERIFY-VERIFY-SIGNATURES-005`, `-006`, `-007` and

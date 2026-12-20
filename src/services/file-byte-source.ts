@@ -15,13 +15,23 @@
  *    回復を試みることがあるので、最初の失敗を `failure` に残し、呼び出し側が
  *    {@link FileByteSource.assertUnchanged} で改めて投げる。
  *
+ * 🔴 `wholeReadLimit` を渡すと、それより長い範囲を 1 度に求められたときに `FILE_TOO_LARGE`
+ *    で止める（SPEC-VERIFY-VERIFY-SIGNATURES-008）。壊れていない文書の経路は塊ごとにしか
+ *    読まないので、ここに来るのは相互参照表を組み直す経路（recover の `wholeOf`、
+ *    ISO 32000-2 Annex C）か `parsed.bytes` の参照で、ファイル全体を読む直前である。
+ *    recover が例外を受け止めることがあるので、`FILE_CHANGED` と同じく `failure` に残す。
+ *
  * ツールの 1 回の呼び出しの中でだけ開いておく。閉じるのは呼び出し側（`close`）。
  */
 
 import { fstatSync, readSync } from 'node:fs';
 import { type FileHandle, open } from 'node:fs/promises';
 import type { ByteSource } from 'normativepdf';
-import { fileChangedError, type PdfVerifyError } from '../utils/error-handler.js';
+import {
+  fileChangedError,
+  fileTooLargeError,
+  type PdfVerifyError,
+} from '../utils/error-handler.js';
 
 /** 1 つの塊の大きさ（バイト）。 */
 export const FILE_BLOCK_SIZE = 64 * 1024;
@@ -43,6 +53,7 @@ export class FileByteSource implements ByteSource {
     readonly length: number,
     private readonly mtimeMs: number,
     private readonly path: string,
+    private readonly wholeReadLimit?: number,
   ) {}
 
   read(start: number, end: number): Uint8Array {
@@ -50,6 +61,10 @@ export class FileByteSource implements ByteSource {
     const s = Math.max(0, Math.min(start, this.length));
     const e = Math.max(s, Math.min(end, this.length));
     if (e === s) return new Uint8Array(0);
+    if (this.wholeReadLimit !== undefined && e - s > this.wholeReadLimit) {
+      this.failure = fileTooLargeError(this.length, this.wholeReadLimit);
+      throw this.failure;
+    }
     const size = this.blockSize;
     const first = Math.floor(s / size);
     const last = Math.floor((e - 1) / size);
@@ -66,7 +81,7 @@ export class FileByteSource implements ByteSource {
     return out;
   }
 
-  /** 読んでいる途中で書き換わっていたら、その例外を投げる。 */
+  /** 読んでいる途中で書き換わっていたら（または上限を超える読みを断っていたら）、その例外を投げる。 */
   assertUnchanged(): void {
     if (this.failure) throw this.failure;
   }
@@ -133,12 +148,18 @@ export function describeChange(
   return null;
 }
 
-/** ファイルを開いて読み口を返す。閉じるのは呼び出し側。 */
-export async function openFileByteSource(filePath: string): Promise<FileByteSource> {
+/**
+ * ファイルを開いて読み口を返す。閉じるのは呼び出し側。
+ * `wholeReadLimit` は {@link FileByteSource} の注記を参照。
+ */
+export async function openFileByteSource(
+  filePath: string,
+  options: { wholeReadLimit?: number } = {},
+): Promise<FileByteSource> {
   const handle = await open(filePath, 'r');
   try {
     const stats = await handle.stat();
-    return new FileByteSource(handle, stats.size, stats.mtimeMs, filePath);
+    return new FileByteSource(handle, stats.size, stats.mtimeMs, filePath, options.wholeReadLimit);
   } catch (error) {
     await handle.close().catch(() => undefined);
     throw error;
