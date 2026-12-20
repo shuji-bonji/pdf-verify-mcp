@@ -210,7 +210,9 @@ The native subset stops where pdf-lib does. Rules needing content-stream analysi
 
 ## What raising the size limit costs (v0.37.0)
 
-The tools refuse a PDF larger than 200 MiB with `FILE_TOO_LARGE`. Set `PDF_VERIFY_MAX_FILE_SIZE_MB` (in MiB) where the server is started to change the limit. Every tool except `verify_signatures` reads the whole file into memory, so memory use grows with the file.
+The tools refuse a PDF larger than 200 MiB with `FILE_TOO_LARGE`. Set `PDF_VERIFY_MAX_FILE_SIZE_MB` (in MiB) where the server is started to change the limit. `verify_integrity`, `validate_conformance`, `validate_clauses` and `evaluate_policy` read the whole file into memory, so memory use grows with the file.
+
+**`detect_pades_level` and `identify_conformance` read the file in parts, like `verify_signatures` (v0.43.0).** They refuse a file by its size only when the cross-reference table has to be rebuilt. On a 300 MiB signed specimen the peak resident memory went from 453 to 227–237 MiB and from 437 to 164–208 MiB.
 
 **`verify_signatures` does not refuse a file by its size when it can read the file in parts (v0.42.0).** The limit applies only when the cross-reference table has to be rebuilt (ISO 32000-2 Annex C), which reads the whole file; such a file over the limit is refused before it is read. A 300 MiB signed specimen was verified with the default limit at a peak resident memory of 127–191 MiB.
 

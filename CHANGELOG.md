@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+`detect_pades_level` and `identify_conformance`. Added the capabilities `detect-pades-level`
+(`SPEC-VERIFY-DETECT-PADES-LEVEL-001`) and `identify-conformance`
+(`SPEC-VERIFY-IDENTIFY-CONFORMANCE-001`); modified `SPEC-VERIFY-COMMON-ERRORS-006`. OpenSpec
+change `range-read-pades-conformance` (spec PR #77, pdf-agent-stack#74).
+
+### Changed
+
+- **`detect_pades_level` and `identify_conformance` read the file in parts** (pdf-agent-stack#74).
+  - Before: both read the whole file with `readFile`, although neither uses the whole bytes, and
+    refused a file over 200 MiB (`PDF_VERIFY_MAX_FILE_SIZE_MB`) before reading it.
+  - Now both open the file through the byte source that `verify_signatures` uses (blocks of at
+    most 65,536 bytes). The size limit is checked only when the cross-reference table has to be
+    rebuilt (ISO 32000-2 Annex C), as for `verify_signatures`. If the file changes while it is
+    read, the call returns `FILE_CHANGED`. The results do not change.
+  - Measured on a 300 MiB signed specimen (Linux x64, Node 22.23.5, one call through MCP with
+    tsx): peak resident memory 453 → 227–237 MiB (`detect_pades_level`) and 437 → 164–208 MiB
+    (`identify_conformance`), with the default limit.
+  - Not changed: `verify_integrity`, `validate_conformance`, `validate_clauses` and
+    `evaluate_policy` still read the whole file and refuse a file over the limit before reading.
+
 ## [0.42.0] - 2026-12-20
 
 `verify_signatures`. Added `SPEC-VERIFY-VERIFY-SIGNATURES-008`; modified
