@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.43.1] - 2026-12-20
+
+### Fixed
+
+- **The `FILE_TOO_LARGE` hint named the wrong tools as reading the whole file** (#81).
+  - Symptom: the hint said "Every tool of this server except verify_signatures reads the whole
+    file into memory". Since 0.43.0, `detect_pades_level` and `identify_conformance` also read
+    only the ranges they need.
+  - Now the hint names the four tools that read the whole file (`verify_integrity`,
+    `validate_conformance`, `validate_clauses`, `evaluate_policy`) and the three that read in
+    parts and stop only when the cross-reference table has to be rebuilt from the whole file.
+  - Why it was missed: the tests checked only that the hint names the environment variable.
+    The test now also checks the list of tools that read in parts.
+
 ## [0.43.0] - 2026-12-20
 
 All 7 tools. Added `SPEC-VERIFY-COMMON-ERRORS-008` and `SPEC-VERIFY-COMMON-ERRORS-009`. OpenSpec
