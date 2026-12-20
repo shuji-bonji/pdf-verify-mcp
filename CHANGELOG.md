@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.43.0] - 2026-12-20
 
 All 7 tools. Added `SPEC-VERIFY-COMMON-ERRORS-008` and `SPEC-VERIFY-COMMON-ERRORS-009`. OpenSpec
 change `two-stage-size-limit` (spec PR #78, pdf-agent-stack#74).
