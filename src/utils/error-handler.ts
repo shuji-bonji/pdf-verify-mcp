@@ -125,9 +125,11 @@ export function fileTooLargeError(
     "The limit is this server's own setting, not a limit of the PDF format (ISO 32000-2 " +
       `Annex C). To check this file, set the environment variable ${MAX_FILE_SIZE_ENV} (in MiB) ` +
       `to ${enough} or more in the configuration that starts this server, then start the server ` +
-      'again. Every tool of this server except verify_signatures reads the whole file into ' +
-      'memory, so memory use grows with the file (about 2 to 4 times its size). This server has ' +
-      'no tool that splits a PDF.' +
+      'again. verify_integrity, validate_conformance, validate_clauses and evaluate_policy read ' +
+      'the whole file into memory, so memory use grows with the file (about 2 to 4 times its ' +
+      'size). verify_signatures, detect_pades_level and identify_conformance read only the ' +
+      'ranges they need, and stop here only when the cross-reference table has to be rebuilt ' +
+      'from the whole file. This server has no tool that splits a PDF.' +
       (ceilingBytes === undefined
         ? ''
         : ` To check it once without restarting, call the same tool again with allowLargeFile: true (files up to ${formatSize(ceilingBytes)}).`),

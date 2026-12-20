@@ -178,6 +178,12 @@ describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変�
     expect(res.body.error).toContain('1,048,576 bytes (1 MiB)');
     expect(res.body.error).toContain(`${bigSize.toLocaleString('en-US')} bytes`);
     expect(res.body.hint).toContain('PDF_VERIFY_MAX_FILE_SIZE_MB');
+    // 0.43.0 から detect_pades_level・identify_conformance も範囲ごとに読む。
+    // hint が「verify_signatures 以外は全体を読む」と書いたままだった
+    expect(res.body.hint).not.toContain('except verify_signatures');
+    for (const tool of ['verify_signatures', 'detect_pades_level', 'identify_conformance']) {
+      expect(res.body.hint).toMatch(new RegExp(`${tool}[^.]*read only the ranges`));
+    }
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-006 上限を 1 バイトだけ超えるファイルでも、文の中の大きさと上限は別の数になる', async () => {
