@@ -34,6 +34,7 @@ import {
   parseObject,
   TokenReader,
 } from 'normativepdf';
+import { maxFileSizeBytes } from '../constants.js';
 import type { ParsedPdf, SignatureField } from '../types.js';
 import { assertReadablePdf, isFileChanged, toStructuralRefusal } from '../utils/error-handler.js';
 import { logger } from '../utils/logger.js';
@@ -275,13 +276,17 @@ export async function parsePdf(filePath: string, options: ParseOptions = {}): Pr
  * ファイルを読み口で開いて読む（SPEC-VERIFY-VERIFY-SIGNATURES-005。`verify_signatures`）。
  * 壊れていない文書では、ファイル全体を 1 度に読まない。`source` は呼び出し側が閉じる。
  * `parsed.bytes` を参照すると、そのときにファイル全体を読む。
+ *
+ * 大きさの上限は開く前には当てない（SPEC-VERIFY-VERIFY-SIGNATURES-008）。全体を読む
+ * 直前（相互参照表の組み直し・`parsed.bytes`）に、読み口が上限と比べて `FILE_TOO_LARGE`
+ * で止める。パスの検査は先に行う。
  */
 export async function parsePdfSource(
   filePath: string,
   options: ParseOptions = {},
 ): Promise<{ parsed: ParsedPdf; source: FileByteSource }> {
-  await assertReadablePdf(filePath);
-  const source = await openFileByteSource(filePath);
+  await assertReadablePdf(filePath, { sizeLimit: false });
+  const source = await openFileByteSource(filePath, { wholeReadLimit: maxFileSizeBytes() });
   try {
     const parsed = await parsePdfInput(source, options).catch((error: unknown) => {
       source.assertUnchanged();

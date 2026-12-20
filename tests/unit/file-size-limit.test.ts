@@ -12,6 +12,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { MAX_FILE_SIZE_ENV, maxFileSizeBytes } from '../../src/constants.js';
 import { buildServer } from '../../src/server.js';
+import { createSignedPdf, identityFor } from '../helpers/range-read-specimens.js';
 
 const TOOLS = [
   'verify_signatures',
@@ -30,7 +31,7 @@ const saved = process.env[MAX_FILE_SIZE_ENV];
 type Body = any;
 
 let client: Client;
-const files = { big: '', oneOver: '', exact: '' };
+const files = { big: '', oneOver: '', exact: '', rebuild: '', signedBig: '' };
 let bigSize = 0;
 
 /** 1 ページの PDF に、`padding` バイトの中身を持つストリームを 1 つ足す。 */
@@ -66,6 +67,15 @@ function paddedPdf(padding: number): Buffer {
   for (let n = 1; n <= 4; n++) push(`${String(offsets[n]).padStart(10, '0')} 00000 n \n`);
   push(`trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   return Buffer.concat(parts);
+}
+
+/**
+ * `startxref` がファイルの外を指す PDF。相互参照表を組み直さないと読めない
+ * （ISO 32000-2 Annex C）。
+ */
+function rebuildPdf(padding: number): Buffer {
+  const text = paddedPdf(padding).toString('latin1');
+  return Buffer.from(text.replace(/startxref\n\d+\n/, 'startxref\n999999999\n'), 'latin1');
 }
 
 /** ちょうど `target` バイトの PDF（`/Length` の桁数で前後するので、合うまで詰め物を直す）。 */
@@ -112,6 +122,13 @@ beforeAll(async () => {
   await writeFile(files.big, paddedPdf(Math.floor(1.2 * MIB)));
   await writeFile(files.oneOver, pdfOfSize(MIB + 1));
   await writeFile(files.exact, pdfOfSize(MIB));
+  files.rebuild = join(dir, 'rebuild-over-one-mib.pdf');
+  await writeFile(files.rebuild, rebuildPdf(Math.floor(1.2 * MIB)));
+  files.signedBig = join(dir, 'signed-over-one-mib.pdf');
+  await writeFile(
+    files.signedBig,
+    await createSignedPdf(await identityFor('rsa'), { paddingBytes: Math.floor(1.2 * MIB) }),
+  );
   bigSize = (await stat(files.big)).size;
 });
 
@@ -126,7 +143,7 @@ describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変�
 
   it('SPEC-VERIFY-COMMON-ERRORS-006 上限を超えるファイルは、大きさと上限をバイト数で書く', async () => {
     setLimit('1');
-    const res = await call('verify_signatures', { filePath: files.big, responseFormat: 'json' });
+    const res = await call('verify_integrity', { filePath: files.big, responseFormat: 'json' });
     expect(res.isError).toBe(true);
     expect(res.body.code).toBe('FILE_TOO_LARGE');
     expect(res.body.retryable).toBe(true);
@@ -143,7 +160,7 @@ describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変�
   it('SPEC-VERIFY-COMMON-ERRORS-006 上限を 1 バイトだけ超えるファイルでも、文の中の大きさと上限は別の数になる', async () => {
     expect((await stat(files.oneOver)).size).toBe(1_048_577);
     setLimit('1');
-    const res = await call('verify_signatures', { filePath: files.oneOver });
+    const res = await call('verify_integrity', { filePath: files.oneOver });
     expect(res.body.code).toBe('FILE_TOO_LARGE');
     expect(res.body.error).toContain('1,048,577 bytes');
     expect(res.body.error).toContain('1,048,576 bytes');
@@ -156,16 +173,16 @@ describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変�
     ]);
 
     // 対照: ちょうど上限の大きさのファイルは断らない
-    const ok = await call('verify_signatures', { filePath: files.exact });
+    const ok = await call('verify_integrity', { filePath: files.exact });
     expect(ok.isError, ok.text).toBe(false);
   });
 
   it('SPEC-VERIFY-COMMON-ERRORS-006 案内された値にすると同じファイルを判定できる', async () => {
     setLimit('1');
-    const refused = await call('verify_signatures', { filePath: files.big });
+    const refused = await call('verify_integrity', { filePath: files.big });
     const env = refused.body.next_actions[0].example.env;
     setLimit(env.PDF_VERIFY_MAX_FILE_SIZE_MB);
-    const res = await call('verify_signatures', { filePath: files.big });
+    const res = await call('verify_integrity', { filePath: files.big });
     expect(res.body?.code).not.toBe('FILE_TOO_LARGE');
     expect(res.isError, res.text).toBe(false);
   });
@@ -173,7 +190,9 @@ describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変�
   it('SPEC-VERIFY-COMMON-ERRORS-006 7 ツールが同じ上限で断る', async () => {
     setLimit('1');
     for (const tool of TOOLS) {
-      const res = await call(tool, { filePath: files.big });
+      // verify_signatures は範囲ごとに読むので、相互参照表を組み直す文書だけを断る（008）
+      const filePath = tool === 'verify_signatures' ? files.rebuild : files.big;
+      const res = await call(tool, { filePath });
       expect(res.body.code, tool).toBe('FILE_TOO_LARGE');
       expect(res.body.detail.limitBytes, tool).toBe(1048576);
     }
@@ -189,6 +208,65 @@ describe('SPEC-VERIFY-COMMON-ERRORS-006 大きさの上限は環境変数で変�
       setLimit(value);
       expect(maxFileSizeBytes(), JSON.stringify(value)).toBe(209715200);
     }
+  });
+});
+
+describe('SPEC-VERIFY-VERIFY-SIGNATURES-008 範囲ごとに読める文書は、大きさの上限で断らない', () => {
+  /** 署名ごとの判定（比べる値） */
+  const verdicts = (body: Body) =>
+    body.signatures.map((s: Body) => ({ verdict: s.verdict, cms: s.cms?.signatureVerified }));
+
+  it('SPEC-VERIFY-VERIFY-SIGNATURES-008 上限を超える壊れていない署名付きの PDF を検証する', async () => {
+    expect((await stat(files.signedBig)).size).toBeGreaterThan(MIB);
+    setLimit(undefined);
+    const raised = await call('verify_signatures', {
+      filePath: files.signedBig,
+      responseFormat: 'json',
+    });
+    expect(raised.isError, raised.text).toBe(false);
+    expect(raised.body.signatures.length).toBe(1);
+    expect(raised.body.signatures[0].verdict).toBe('valid');
+
+    setLimit('1');
+    const res = await call('verify_signatures', {
+      filePath: files.signedBig,
+      responseFormat: 'json',
+    });
+    expect(res.isError, res.text).toBe(false);
+    expect(verdicts(res.body)).toEqual(verdicts(raised.body));
+
+    // 対照: ほかのツールは今までどおり断る
+    const other = await call('verify_integrity', { filePath: files.signedBig });
+    expect(other.body.code).toBe('FILE_TOO_LARGE');
+  });
+
+  it('SPEC-VERIFY-VERIFY-SIGNATURES-008 相互参照表を組み直す文書は上限で断る', async () => {
+    setLimit('1');
+    const res = await call('verify_signatures', {
+      filePath: files.rebuild,
+      responseFormat: 'json',
+    });
+    expect(res.isError).toBe(true);
+    expect(res.body.code).toBe('FILE_TOO_LARGE');
+    expect(res.body.detail).toEqual({
+      sizeBytes: (await stat(files.rebuild)).size,
+      limitBytes: 1048576,
+      envVar: 'PDF_VERIFY_MAX_FILE_SIZE_MB',
+    });
+    expect(res.body.next_actions[0].action).toBe('raise_size_limit');
+
+    // 対照: 上限を上げれば、組み直して読める
+    setLimit(undefined);
+    const ok = await call('verify_signatures', { filePath: files.rebuild, responseFormat: 'json' });
+    expect(ok.body?.code, ok.text).not.toBe('FILE_TOO_LARGE');
+  });
+
+  it('SPEC-VERIFY-VERIFY-SIGNATURES-008 上限を超えても、パスの検査は先に行う', async () => {
+    setLimit('1');
+    const res = await call('verify_signatures', {
+      filePath: join(tmpdir(), 'pdf-verify-no-such-file.pdf'),
+    });
+    expect(res.body.code).toBe('DOC_NOT_FOUND');
   });
 });
 

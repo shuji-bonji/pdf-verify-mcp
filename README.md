@@ -212,6 +212,8 @@ The native subset stops where pdf-lib does. Rules needing content-stream analysi
 
 The tools refuse a PDF larger than 200 MiB with `FILE_TOO_LARGE`. Set `PDF_VERIFY_MAX_FILE_SIZE_MB` (in MiB) where the server is started to change the limit. Every tool except `verify_signatures` reads the whole file into memory, so memory use grows with the file.
 
+**`verify_signatures` does not refuse a file by its size when it can read the file in parts (v0.42.0).** The limit applies only when the cross-reference table has to be rebuilt (ISO 32000-2 Annex C), which reads the whole file; such a file over the limit is refused before it is read. A 300 MiB signed specimen was verified with the default limit at a peak resident memory of 127–191 MiB.
+
 **`verify_signatures` reads the file in parts (v0.41.0).** It opens the file through a byte source, reads only the objects it needs, and hashes the signed `/ByteRange` in pieces of at most 65,536 bytes without copying it. On a 190 MiB signed specimen (Linux x64, Node 22.23.5, the service called directly) the peak resident memory was 151–162 MiB, against 1,027 MiB on 0.40.0. A file whose cross-reference table has to be rebuilt (ISO 32000-2 Annex C) is still read whole. If the file changes while it is being read, the call returns `INVALID_ARGUMENT` with `detail.reason: "FILE_CHANGED"`.
 
 Peak resident memory measured on 0.36.2, before that change, with only the limit constant changed (Linux x64, Node 22.23.5, one call per server process; about 98 MiB right after start):
