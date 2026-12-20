@@ -17,14 +17,13 @@ import { randomBytes } from 'node:crypto';
 import { unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { toReadingScope } from '@normativepdf/recover';
 import type { CosDict } from 'normativepdf';
 import { MAX_FINDINGS, ValidationEngine, VERAPDF_ENV } from '../constants.js';
 import type { ParsedPdf, ReadingScope, Truncation } from '../types.js';
 import { invalidArgument, PdfVerifyError } from '../utils/error-handler.js';
 import { capArray } from '../utils/truncation.js';
 import { extractPdfaId, extractPdfuaPart } from './conformance.js';
-import { keyNotDerived, loadPdfDocument } from './pdf-parser.js';
+import { keyNotDerived, loadPdfDocument, readingScopeOf } from './pdf-parser.js';
 import { type PdfaFlavour, resolveFlavour, validatePdfaNative } from './pdfa-validator.js';
 import { type PdfuaFlavour, resolvePdfuaFlavour, validatePdfuaNative } from './pdfua-validator.js';
 import { decryptedCopy } from './plaintext-copy.js';
@@ -272,7 +271,7 @@ export async function validateConformance(
   // v0.29.0 (#18): the counts above are over every violation; only the list is capped
   const capped = capArray(inner.violations, MAX_FINDINGS);
   return {
-    scope: toReadingScope(parsed.scope),
+    scope: readingScopeOf(parsed.scope, parsed.missingObjects),
     ...inner,
     violations: capped.items,
     violationsTruncated: capped.truncated,

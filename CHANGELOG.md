@@ -2,6 +2,43 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.44.0] - 2026-12-20
+
+All 7 tools. Added `SPEC-VERIFY-COMMON-OUTPUT-004`, `SPEC-VERIFY-COMMON-OUTPUT-005`,
+`SPEC-VERIFY-VERIFY-SIGNATURES-009`, `SPEC-VERIFY-DETECT-PADES-LEVEL-002` and
+`SPEC-VERIFY-EVALUATE-POLICY-005`. OpenSpec change `missing-objects-not-absent` (spec PR #83,
+pdf-agent-stack#79).
+
+### Changed
+
+- **A file cut short before its signature is no longer reported as unsigned**
+  (pdf-agent-stack#79).
+  - Before: a file cut before the signature field, with no `startxref`, was read over a
+    rebuilt cross-reference table. The catalog's `/AcroForm /Fields [4 0 R]` pointed at an
+    object the file no longer holds, no signature dictionary was found, and the answers were
+    the ones for an unsigned document: `signatures: []`, `signatureCount: 0`, `levels: []`,
+    "Document contains no signatures", and `POL-CAUTION-UNSIGNED` (`use_with_caution`).
+  - Now all 7 tools put `scope.missingObjects` in the scope: the object numbers that objects
+    read from the file refer to and that the rebuilt table does not hold (ascending, at most
+    32, with `scope.missingObjectsTruncated: { returned, total }` past 32). It is `[]` when
+    the table was not rebuilt or nothing is missing. The markdown scope lines name them too.
+  - When `scope.missingObjects` is not empty and no signature dictionary was found:
+    `verify_signatures` returns `signatures: null` with a `note` ("... This is not a document
+    without signatures ..."); `detect_pades_level` returns `levels: null` with a `note`;
+    `verify_integrity` returns `signatureCount`, `documentTimestampCount` and
+    `signaturesWithLaterChanges` as `null` and does not say "contains no signatures";
+    `evaluate_policy` returns `facts.signatures`, `facts.signatureCount`,
+    `facts.documentTimestampCount` and `facts.padesLevels` as `null`, and fires
+    `POL-REVIEW-SIGNATURES-NOT-READ` (`human_review_required`) instead of
+    `POL-CAUTION-UNSIGNED` or `POL-REVIEW-UNSIGNED-REQUIRED`. Its reason names the missing
+    objects, not encryption.
+  - What does not change: a file whose catalog cannot be reached is still refused with
+    `INVALID_PDF`; a signature found in a truncated file is still listed and verified (it comes
+    out `invalid`, and `evaluate_policy` rejects); `hasXmp` and `hasDss` still answer from the
+    catalog that was read; files read without rebuilding the table are not affected.
+  - What still cannot be said: when at least one signature is found, `scope.missingObjects`
+    is the only sign that other signatures may have been in the missing part.
+
 ## [0.43.1] - 2026-12-20
 
 ### Fixed

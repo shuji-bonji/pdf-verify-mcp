@@ -6,8 +6,8 @@
  * is planned for a later phase. See docs/PROJECT_PLAN.md.
  */
 
-import { toReadingScope } from '@normativepdf/recover';
 import type { ConformanceReport, ParsedPdf } from '../types.js';
+import { readingScopeOf } from './pdf-parser.js';
 import { analyzeXmpNamespaces } from './xmp-schemas.js';
 
 function matchXmp(xmp: string, patterns: RegExp[]): string | null {
@@ -71,7 +71,7 @@ export function extractPdfuaPart(xmp: string | null | undefined): number | null 
  * （下の `identify` は宣言だけを見る）。
  */
 export function identifyConformance(parsed: ParsedPdf): ConformanceReport {
-  return { scope: toReadingScope(parsed.scope), ...identify(parsed) };
+  return { scope: readingScopeOf(parsed.scope, parsed.missingObjects), ...identify(parsed) };
 }
 
 function identify(parsed: ParsedPdf): Omit<ConformanceReport, 'scope'> {

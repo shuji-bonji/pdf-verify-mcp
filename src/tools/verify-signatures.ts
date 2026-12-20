@@ -2,12 +2,11 @@
  * verify_signatures - Cryptographic verification of PDF digital signatures.
  */
 import type { McpServer } from '@modelcontextprotocol/server';
-import { toReadingScope } from '@normativepdf/recover';
 import { z } from 'zod';
 import { MAX_SIGNATURES, ResponseFormat, RevocationMode } from '../constants.js';
 import { PdfToolInputShape, RevocationOptionShape } from '../schemas/common.js';
 import type { FileByteSource } from '../services/file-byte-source.js';
-import { keyNotDerived, parsePdfSource, SIGNATURES_NOT_READ_NOTE } from '../services/pdf-parser.js';
+import { parsePdfSource, readingScopeOf, signaturesNotReadNote } from '../services/pdf-parser.js';
 import { verifySignatures } from '../services/verification-service.js';
 import type { SignatureVerificationResult } from '../types.js';
 import { handleStructuredError } from '../utils/error-handler.js';
@@ -106,21 +105,25 @@ Examples:
         source.assertUnchanged();
         // SPEC-VERIFY-VERIFY-SIGNATURES-001 (#31): without a key no field was
         // looked for — say so instead of returning an empty list.
-        const result: SignatureVerificationResult = keyNotDerived(parsed)
-          ? {
-              scope: toReadingScope(parsed.scope),
-              signatures: null,
-              signaturesTruncated: null,
-              note: SIGNATURES_NOT_READ_NOTE,
-            }
-          : {
-              scope: toReadingScope(parsed.scope),
-              signatures,
-              signaturesTruncated:
-                fieldCount > MAX_SIGNATURES
-                  ? { returned: signatures.length, total: fieldCount }
-                  : null,
-            };
+        // SPEC-VERIFY-VERIFY-SIGNATURES-009 (pdf-agent-stack#79): nor when objects the
+        // file refers to are missing and no signature dictionary was found.
+        const notRead = signaturesNotReadNote(parsed);
+        const result: SignatureVerificationResult =
+          notRead !== null
+            ? {
+                scope: readingScopeOf(parsed.scope, parsed.missingObjects),
+                signatures: null,
+                signaturesTruncated: null,
+                note: notRead,
+              }
+            : {
+                scope: readingScopeOf(parsed.scope, parsed.missingObjects),
+                signatures,
+                signaturesTruncated:
+                  fieldCount > MAX_SIGNATURES
+                    ? { returned: signatures.length, total: fieldCount }
+                    : null,
+              };
         const text = renderBody(
           params.responseFormat === ResponseFormat.JSON,
           params.filePath,

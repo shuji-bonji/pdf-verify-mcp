@@ -3,7 +3,6 @@
  * into the reports returned by the MCP tools.
  */
 
-import { toReadingScope } from '@normativepdf/recover';
 import type * as pkijs from 'pkijs';
 import {
   DOCMDP_PERMISSIONS,
@@ -43,7 +42,12 @@ import {
   verifyTimestampImprint,
   verifyTimestampToken,
 } from './cms-verifier.js';
-import { coversEntireFile, keyNotDerived } from './pdf-parser.js';
+import {
+  coversEntireFile,
+  keyNotDerived,
+  readingScopeOf,
+  signaturesUnreachable,
+} from './pdf-parser.js';
 import { diffRevisions } from './revision-diff.js';
 import {
   checkRevocation,
@@ -649,7 +653,7 @@ function assessDocMdp(input: {
  */
 /** どこまで読んだかを先に置いてから、改ざん検知の結果を返す。 */
 export async function analyzeIntegrity(parsed: ParsedPdf): Promise<IntegrityReport> {
-  return { scope: toReadingScope(parsed.scope), ...(await analyze(parsed)) };
+  return { scope: readingScopeOf(parsed.scope, parsed.missingObjects), ...(await analyze(parsed)) };
 }
 
 async function analyze(parsed: ParsedPdf): Promise<Omit<IntegrityReport, 'scope'>> {
@@ -740,7 +744,16 @@ async function analyze(parsed: ParsedPdf): Promise<Omit<IntegrityReport, 'scope'
   const last = signed[signed.length - 1];
   const lastCovers = last?.byteRange ? coversEntireFile(parsed.fileSize, last.byteRange) : null;
 
-  if (parsed.signatures.length === 0) {
+  // SPEC-VERIFY-COMMON-OUTPUT-005 (pdf-agent-stack#79): objects the file refers to are
+  // missing from the rebuilt table, so "no signature found" is not "no signatures".
+  const notLookedFor = keyNotDerived(parsed) || signaturesUnreachable(parsed);
+  if (signaturesUnreachable(parsed)) {
+    notes.push(
+      'The cross-reference table was rebuilt and objects the file refers to are missing from it ' +
+        '(scope.missingObjects), so the signatures could not be looked for to the end. The ' +
+        'signature counts are null: this is not a document without signatures.',
+    );
+  } else if (parsed.signatures.length === 0) {
     notes.push('Document contains no signatures; integrity analysis is structural only.');
   }
   if (signaturesWithLaterChanges.length > 0 && lastCovers === false) {
@@ -835,13 +848,12 @@ async function analyze(parsed: ParsedPdf): Promise<Omit<IntegrityReport, 'scope'
     revisionCount: parsed.revisionCount,
     incrementalUpdateCount: Math.max(0, parsed.revisionCount - 1),
     // SPEC-VERIFY-COMMON-OUTPUT-003: "could not look" is not "0"
-    signatureCount: keyNotDerived(parsed)
-      ? null
-      : signed.filter((s) => !s.isDocumentTimestamp).length,
-    documentTimestampCount: keyNotDerived(parsed)
+    // SPEC-VERIFY-COMMON-OUTPUT-005: nor is "could not look to the end"
+    signatureCount: notLookedFor ? null : signed.filter((s) => !s.isDocumentTimestamp).length,
+    documentTimestampCount: notLookedFor
       ? null
       : signed.filter((s) => s.isDocumentTimestamp).length,
-    signaturesWithLaterChanges,
+    signaturesWithLaterChanges: signaturesUnreachable(parsed) ? null : signaturesWithLaterChanges,
     certification,
     lastSignatureCoversFile: lastCovers,
     hasDss: parsed.hasDss,

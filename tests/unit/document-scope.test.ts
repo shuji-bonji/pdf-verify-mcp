@@ -15,13 +15,13 @@
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { openDocument, toReadingScope } from '@normativepdf/recover';
+import { openDocument } from '@normativepdf/recover';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error — 検体の組み立ては .mjs で、型宣言を持たない（tests は tsc の対象外）
 import { specimens, toBytes } from '../../scripts/lib/xref-specimen-builder.mjs';
 import { validateClauses } from '../../src/services/clause-validation.js';
 import { identifyConformance } from '../../src/services/conformance.js';
-import { parsePdfBytes } from '../../src/services/pdf-parser.js';
+import { parsePdfBytes, readingScopeOf } from '../../src/services/pdf-parser.js';
 import { detectPadesLevels } from '../../src/services/verification-service.js';
 import { PdfVerifyError } from '../../src/utils/error-handler.js';
 import {
@@ -168,7 +168,7 @@ describe('署名の一覧を返す 2 本も射程を持つ（0.21.0）', () => {
     const parsed = await parsePdfBytes(toBytes(specimens.unreadableTable()));
     expect(parsed.scope.reconstructed).toBe(true);
     const markdown = formatSignatureReports({
-      scope: toReadingScope(parsed.scope),
+      scope: readingScopeOf(parsed.scope, parsed.missingObjects),
       signatures: [],
     });
     // 署名が 0 本でも、射程は消えない
@@ -179,7 +179,7 @@ describe('署名の一覧を返す 2 本も射程を持つ（0.21.0）', () => {
   it('条文どおりの文書では、その文は出ない（空振り検査の対）', async () => {
     const parsed = await parsePdfBytes(toBytes(specimens.complete()));
     const markdown = formatSignatureReports({
-      scope: toReadingScope(parsed.scope),
+      scope: readingScopeOf(parsed.scope, parsed.missingObjects),
       signatures: [],
     });
     expect(markdown).toMatch(/No signatures found/);
@@ -189,7 +189,7 @@ describe('署名の一覧を返す 2 本も射程を持つ（0.21.0）', () => {
   it('detect_pades_level も同じ形で射程を持つ', async () => {
     const parsed = await parsePdfBytes(toBytes(specimens.unreadableTable()));
     const result = {
-      scope: toReadingScope(parsed.scope),
+      scope: readingScopeOf(parsed.scope, parsed.missingObjects),
       levels: await detectPadesLevels(parsed),
     };
     expect(Object.keys(result)[0]).toBe('scope');

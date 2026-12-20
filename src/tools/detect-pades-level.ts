@@ -2,11 +2,15 @@
  * detect_pades_level - PAdES baseline level detection (B-B / B-T / B-LT / B-LTA).
  */
 import type { McpServer } from '@modelcontextprotocol/server';
-import { toReadingScope } from '@normativepdf/recover';
 import { MAX_SIGNATURES, ResponseFormat } from '../constants.js';
 import { type PdfToolInput, PdfToolInputSchema } from '../schemas/common.js';
 import type { FileByteSource } from '../services/file-byte-source.js';
-import { parsePdfSource } from '../services/pdf-parser.js';
+import {
+  parsePdfSource,
+  readingScopeOf,
+  SIGNATURES_UNREACHABLE_NOTE,
+  signaturesUnreachable,
+} from '../services/pdf-parser.js';
 import { detectPadesLevels } from '../services/verification-service.js';
 import type { PadesLevelResult } from '../types.js';
 import { handleStructuredError } from '../utils/error-handler.js';
@@ -63,11 +67,20 @@ Examples:
         // not listed by this tool, so the cap is applied to the listed levels)
         const capped = capArray(await detectPadesLevels(parsed), MAX_SIGNATURES);
         source.assertUnchanged();
-        const result: PadesLevelResult = {
-          scope: toReadingScope(parsed.scope),
-          levels: capped.items,
-          levelsTruncated: capped.truncated,
-        };
+        // SPEC-VERIFY-DETECT-PADES-LEVEL-002 (pdf-agent-stack#79): objects the file refers
+        // to are missing and no signature dictionary was found — not looked for to the end
+        const result: PadesLevelResult = signaturesUnreachable(parsed)
+          ? {
+              scope: readingScopeOf(parsed.scope, parsed.missingObjects),
+              levels: null,
+              note: SIGNATURES_UNREACHABLE_NOTE,
+              levelsTruncated: null,
+            }
+          : {
+              scope: readingScopeOf(parsed.scope, parsed.missingObjects),
+              levels: capped.items,
+              levelsTruncated: capped.truncated,
+            };
         const text = renderBody(
           params.responseFormat === ResponseFormat.JSON,
           params.filePath,

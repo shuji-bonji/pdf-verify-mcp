@@ -23,6 +23,8 @@ export const CHARACTER_LIMIT = 50_000;
 export const MAX_SIGNATURES = 32;
 /** Revisions listed by verify_integrity (changes per revision are capped separately) */
 export const MAX_REVISIONS = 32;
+/** Missing object numbers listed in `scope.missingObjects` (SPEC-VERIFY-COMMON-OUTPUT-004) */
+export const MAX_MISSING_OBJECTS = 32;
 /** Violations / clause results listed by validate_conformance and validate_clauses */
 export const MAX_FINDINGS = 200;
 

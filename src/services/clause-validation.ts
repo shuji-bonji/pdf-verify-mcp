@@ -15,14 +15,14 @@
  */
 
 import { readFile } from 'node:fs/promises';
-import { openDocument, toReadingScope } from '@normativepdf/recover';
+import { openDocument } from '@normativepdf/recover';
 import { checkFile, listTables } from '@shuji-bonji/pdf-constraints';
 import { MAX_FINDINGS } from '../constants.js';
 import type { ReadingScope, Truncation } from '../types.js';
 import { assertReadablePdf, toStructuralRefusal } from '../utils/error-handler.js';
 import { logger } from '../utils/logger.js';
 import { capArray } from '../utils/truncation.js';
-import { asBytes } from './pdf-parser.js';
+import { asBytes, findMissingObjects, readingScopeOf } from './pdf-parser.js';
 
 /** 収録済み制約 1 件の結果（pdf-constraints の 4 状態をそのまま運ぶ） */
 export interface ClauseResult {
@@ -124,9 +124,10 @@ export async function validateClauses(
 
   let scope: ReadingScope;
   try {
-    scope = toReadingScope(
-      (await openDocument(asBytes(await readFile(filePath)), { onDebug: logger.debug })).scope,
-    );
+    const opened = await openDocument(asBytes(await readFile(filePath)), {
+      onDebug: logger.debug,
+    });
+    scope = readingScopeOf(opened.scope, await findMissingObjects(opened.doc, opened.scope));
   } catch (error) {
     throw toStructuralRefusal(error);
   }
