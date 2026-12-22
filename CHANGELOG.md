@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.46.1] - 2026-12-24
+
+### Fixed
+
+- **The plugin description counted the `validate_clauses` constraints of an older
+  pdf-constraints.** `.claude-plugin/plugin.json` said 3 domains and 26 constraints
+  (font embedding, metadata, annotation). pdf-constraints 0.9.0, which this server uses,
+  bundles 4 domains and 32 constraints: font-embedding 5, document-metadata 6,
+  annotation 17, logical-structure 4. Only the text changed; no tool behaves differently.
+
 ## [0.46.0] - 2026-12-21
 
 ### Changed
