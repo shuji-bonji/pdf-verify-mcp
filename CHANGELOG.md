@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- **`validate_clauses` uses `@shuji-bonji/pdf-constraints` 0.10.0** (was 0.9.0). `normativepdf`
+  0.14.0 and `@normativepdf/recover` 0.2.2 stay; `npm ls` shows one copy of each. The bundled
+  tables now hold 4 domains and 34 constraints (logical-structure 4 → 6), and the plugin
+  description says so.
+- **What it now detects (#85):**
+  - **CT-STRUCT-5** (ISO 32000-2 §14.7.2 Table 355): a structure element whose `/K` holds a
+    marked-content identifier and that has no `/Pg`.
+  - **CT-STRUCT-6** (§14.7.5.2 Table 357): a marked-content reference for which neither it nor
+    its structure element has `/Pg`.
+  - The `/Pg` of an ancestor element is not applied: an element under a `Sect` that has `/Pg`
+    still fails CT-STRUCT-5 when it holds an MCID and has no `/Pg` of its own.
+- **What it still does not detect:** whether the element the structural parent tree gives for an
+  MCID is the element whose `/K` holds that MCID (#85 stops at the `/Pg` requirement); whether
+  `/Pg` points at a page, or the MCID exists in that page's content stream; `/Pg` of an object
+  reference (Table 358).
+- A tagged document is now walked once over its whole structure tree, so `validate_clauses` with
+  the `logical-structure` domain takes longer on large tagged files.
+
 ## [0.46.1] - 2026-12-24
 
 ### Fixed
