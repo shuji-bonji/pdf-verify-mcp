@@ -6,9 +6,9 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- **`validate_clauses` uses `@shuji-bonji/pdf-constraints` 0.10.0** (was 0.9.0). `normativepdf`
+- **`validate_clauses` uses `@shuji-bonji/pdf-constraints` 0.11.0** (was 0.9.0). `normativepdf`
   0.14.0 and `@normativepdf/recover` 0.2.2 stay; `npm ls` shows one copy of each. The bundled
-  tables now hold 4 domains and 34 constraints (logical-structure 4 → 6), and the plugin
+  tables now hold 4 domains and 35 constraints (logical-structure 4 → 7), and the plugin
   description says so.
 - **What it now detects (#85):**
   - **CT-STRUCT-5** (ISO 32000-2 §14.7.2 Table 355): a structure element whose `/K` holds a
@@ -17,12 +17,22 @@ All notable changes to this project will be documented in this file.
     its structure element has `/Pg`.
   - The `/Pg` of an ancestor element is not applied: an element under a `Sect` that has `/Pg`
     still fails CT-STRUCT-5 when it holds an MCID and has no `/Pg` of its own.
-- **What it still does not detect:** whether the element the structural parent tree gives for an
-  MCID is the element whose `/K` holds that MCID (#85 stops at the `/Pg` requirement); whether
-  `/Pg` points at a page, or the MCID exists in that page's content stream; `/Pg` of an object
-  reference (Table 358).
+  - **CT-STRUCT-7** (§14.7.5.4): a structure element that holds an MCID in `/K` while the
+    structural parent tree names another element at that MCID. This is the form of several
+    structure elements holding the same MCID of one content stream (S1000D Issue 4.2 has 3,028
+    such content items on two pages). No clause forbids that form in so many words; the
+    constraint is derived from the parent tree array having to name the parent structure element
+    of each marked-content sequence, and the failure says so in its note.
+- **What it still does not detect:** the other direction of CT-STRUCT-7 (a parent tree array
+  element naming a structure element whose `/K` does not hold that MCID); whether `/Pg` points at
+  a page, or the MCID exists in that page's content stream; `/Pg` and `/StructParent` of an
+  object reference (Table 358).
+- **A CT-STRUCT-7 pass can mean that nothing was compared.** A content item is not compared, and
+  is not a failure, when no `/Pg` decides its page (CT-STRUCT-5, -6), when the content stream has
+  no `/StructParents`, or when the key is not in the parent tree (CT-STRUCT-1 fails for that).
 - A tagged document is now walked once over its whole structure tree, so `validate_clauses` with
-  the `logical-structure` domain takes longer on large tagged files.
+  the `logical-structure` domain takes longer on large tagged files (S1000D Issue 4.2, 202,559
+  structure elements: about 0.4 s → 1.1 s).
 
 ## [0.46.1] - 2026-12-24
 
