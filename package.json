@@ -72,10 +72,10 @@
   "homepage": "https://github.com/shuji-bonji/pdf-verify-mcp#readme",
   "dependencies": {
     "@modelcontextprotocol/server": "^2.0.0",
-    "@normativepdf/recover": "0.2.2",
-    "@shuji-bonji/pdf-constraints": "0.11.0",
+    "@normativepdf/recover": "0.2.3",
+    "@shuji-bonji/pdf-constraints": "0.11.1",
     "asn1js": "^3.0.10",
-    "normativepdf": "0.14.0",
+    "normativepdf": "0.15.0",
     "pkijs": "^3.4.0",
     "undici": "7.30.5",
     "zod": "^4.2.0"

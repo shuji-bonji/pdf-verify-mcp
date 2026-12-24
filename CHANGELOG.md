@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.47.1] - 2026-12-24
+
+### Changed
+
+- **`validate_clauses` uses `@shuji-bonji/pdf-constraints` 0.11.1** (was 0.11.0), with
+  `normativepdf` 0.15.0 (was 0.14.0) and `@normativepdf/recover` 0.2.3 (was 0.2.2); `npm ls`
+  shows one copy of each. pdf-constraints 0.11.1 reads the structure tree through normativepdf's
+  `readStructTree` instead of its own walk.
+- **No change in what is detected.** The tables still hold 4 domains and 35 constraints, and
+  pdf-constraints 0.11.1 gave the same results as 0.11.0 on 2,936 files (its fixtures, veraPDF-corpus, pdf20examples and S1000D Issue 4.2).
+
 ## [0.47.0] - 2026-12-24
 
 ### Changed
