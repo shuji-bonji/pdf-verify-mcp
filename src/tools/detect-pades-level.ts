@@ -8,7 +8,9 @@ import type { FileByteSource } from '../services/file-byte-source.js';
 import {
   parsePdfSource,
   readingScopeOf,
+  SIGNATURES_AFTER_EOF_NOTE,
   SIGNATURES_UNREACHABLE_NOTE,
+  signaturesCutOff,
   signaturesUnreachable,
 } from '../services/pdf-parser.js';
 import { detectPadesLevels } from '../services/verification-service.js';
@@ -69,18 +71,26 @@ Examples:
         source.assertUnchanged();
         // SPEC-VERIFY-DETECT-PADES-LEVEL-002 (pdf-agent-stack#79): objects the file refers
         // to are missing and no signature dictionary was found — not looked for to the end
-        const result: PadesLevelResult = signaturesUnreachable(parsed)
-          ? {
-              scope: readingScopeOf(parsed.scope, parsed.missingObjects),
-              levels: null,
-              note: SIGNATURES_UNREACHABLE_NOTE,
-              levelsTruncated: null,
-            }
-          : {
-              scope: readingScopeOf(parsed.scope, parsed.missingObjects),
-              levels: capped.items,
-              levelsTruncated: capped.truncated,
-            };
+        // SPEC-VERIFY-DETECT-PADES-LEVEL-003 (pdf-reader-mcp#151): nor when object
+        // definitions follow the last %%EOF and no signature dictionary was found
+        const notFound = signaturesUnreachable(parsed)
+          ? SIGNATURES_UNREACHABLE_NOTE
+          : signaturesCutOff(parsed)
+            ? SIGNATURES_AFTER_EOF_NOTE
+            : null;
+        const result: PadesLevelResult =
+          notFound !== null
+            ? {
+                scope: readingScopeOf(parsed.scope, parsed.missingObjects),
+                levels: null,
+                note: notFound,
+                levelsTruncated: null,
+              }
+            : {
+                scope: readingScopeOf(parsed.scope, parsed.missingObjects),
+                levels: capped.items,
+                levelsTruncated: capped.truncated,
+              };
         const text = renderBody(
           params.responseFormat === ResponseFormat.JSON,
           params.filePath,

@@ -2,6 +2,50 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- **A file cut off in the middle of an incremental update is no longer reported as an unsigned
+  document** (change `objects-after-eof`, pdf-reader-mcp#151).
+  - Symptom: a document signed by an incremental update, cut anywhere before the update's
+    `startxref`, came back as `signatures: []`, `signatureCount: 0`,
+    `revisionChain: { status: "complete" }` and `use_with_caution` with `POL-CAUTION-UNSIGNED`.
+    The same held for updates written as cross-reference streams and for encrypted documents.
+  - Cause: the last `startxref` left in such a file belongs to the revision before the update,
+    so that revision is read without error and the unfinished update is never looked at.
+  - Why it went unnoticed: `scope` had nothing that differed from an intact file
+    (`recovered: false`, `chainStop.kind: complete`, `missingObjects: []`), and the cut files in
+    the tests were all cut where the cross-reference table had to be rebuilt.
+  - Now: `scope.afterEof.objects` of 1 or more — object definitions after the `%%EOF` that
+    follows the last `startxref` — makes `evaluate_policy` fire `POL-REVIEW-SIGNATURES-NOT-READ`
+    (`human_review_required`) and `verify_integrity` return
+    `revisionChain: { status: "partial", missing: ["newest"] }` with `chain-incomplete` in
+    `revisionCountAgreement.causes`. If no signature was found, `signatures`, `levels`,
+    `signatureCount`, `documentTimestampCount`, `signaturesWithLaterChanges` and the matching
+    `facts` are `null` with a note, and `POL-CAUTION-UNSIGNED` /
+    `POL-REVIEW-UNSIGNED-REQUIRED` stay silent. If signatures were found they are verified and
+    listed as before, and `note` says a later signature or change may be missing.
+  - `human_review_required` here is this server's policy, not a requirement of ISO 32000-2:
+    §7.5.5 requires the last line of a file to contain only `%%EOF`, and says nothing about how
+    a reader treats bytes after it.
+
+### Added
+
+- **`scope.afterEof: { bytes, objects } | null`** in all seven tools, as returned by
+  `@normativepdf/recover` 0.3.0. Bytes with no object definition among them (`objects: 0`) are
+  reported and change nothing else.
+
+### Changed
+
+- `@normativepdf/recover` 0.2.3 → 0.3.0.
+
+### Still not detected
+
+- A file cut exactly at the end of an earlier revision: nothing follows its `%%EOF`, so it
+  cannot be told from a complete file.
+- The objects after the last `%%EOF` are counted, not read.
+
 ## [0.47.1] - 2026-12-24
 
 ### Changed

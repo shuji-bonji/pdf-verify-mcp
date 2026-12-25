@@ -72,6 +72,8 @@ PDF の**真正性・準拠性検証**に特化した MCP サーバ — 電子�
 
 相互参照表を作り直して読んだとき（`scope.reconstructed: true`）、7 ツールとも、ファイルの中から参照されているのにファイルに無いオブジェクトの番号を `scope.missingObjects` に書きます（最大 32 件。超えたときは `scope.missingObjectsTruncated` を置きます）。署名フィールドの前で切れたファイルでは、たとえば `missingObjects: [4]` になります。このとき署名の辞書が 1 つも見つからなければ、署名についての答えを空ではなく `null` にします。`signatures`・`levels`・`signatureCount`・`documentTimestampCount`・`signaturesWithLaterChanges` が `null` になり、「署名の無い文書ではない」という注記が付きます。`evaluate_policy` は `POL-CAUTION-UNSIGNED` の代わりに `POL-REVIEW-SIGNATURES-NOT-READ`（`human_review_required`）を発火させます。カタログまで辿れないファイルは、これまでどおり `INVALID_PDF` で断ります。
 
+7 ツールとも、`scope.afterEof: { bytes, objects }` も返します。最後の `startxref` の後ろにある `%%EOF` より後ろについて、最初の空白でないバイトからファイルの末尾までの長さと、そこにある `N G obj` の数です（測る起点になる `%%EOF` が無いときは `null`）。ISO 32000-2 §7.5.5 は、ファイルの最後の行が `%%EOF` だけであることを求めています。増分更新の途中で切れたファイルは、その更新の前の版としてエラーなく読めるので、`scope` のほかの項目には何も出ません。`afterEof.objects` が 1 以上になることで分かります。このとき署名が 1 つも見つからなければ、上と同じ項目が `null` になり、注記が付きます。署名が見つかったときは、見つかった署名を並べたうえで、後から足された署名や変更が欠けているかもしれないことを `note` に書きます。どちらの場合も `evaluate_policy` は `POL-REVIEW-SIGNATURES-NOT-READ`（`human_review_required`）を発火させます。これは ISO 32000-2 の要求ではなく、このサーバーの方針です。`verify_integrity` は `revisionChain: { status: "partial", missing: ["newest"] }` を返します。オブジェクトの定義を含まないバイト（`objects: 0`）は、数を返すだけで、ほかの項目を変えません。前の版の末尾ちょうどで切れたファイルは、`%%EOF` の後ろに何も無いので、完全なファイルと見分けられません。
+
 ## `evaluate_policy` の内容目録（v0.30.0）
 
 `evaluate_policy` は、文書が持っている「動くもの」と「途中のもの」も数え、`facts.content` に

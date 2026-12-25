@@ -256,12 +256,62 @@ export const SIGNATURES_UNREACHABLE_NOTE =
   'not a document without signatures: the file may have been cut short or damaged. Obtain the ' +
   'complete file to tell whether it is signed.';
 
+/**
+ * 最後の `startxref` の後ろにある `%%EOF` より後ろに、`N G obj` があるか
+ * （`scope.afterEof.objects`、SPEC-VERIFY-COMMON-OUTPUT-006、pdf-reader-mcp#151）。
+ *
+ * 増分更新（ISO 32000-2 §7.5.6）の途中で切れたファイルは、最後の `startxref` が前の版の
+ * ものになり、前の版としてエラーなく読める。足しかけの分は読んでいない。§7.5.5 は
+ * ファイルの最後の行が `%%EOF` だけであることを求めるので、これは観測であり、
+ * 「途中で切れた」は見立てである。
+ */
+export function objectsAfterEof(parsed: Pick<ParsedPdf, 'scope'>): number {
+  return parsed.scope.afterEof?.objects ?? 0;
+}
+
+/**
+ * 最後の `%%EOF` の後ろにオブジェクトの定義があり、署名の辞書が 1 つも見つからなかったか
+ * （SPEC-VERIFY-COMMON-OUTPUT-007）。このときの「署名が 0 件」は「読んだ版には無い」で
+ * あって、「署名の無い文書」ではない。
+ */
+export function signaturesCutOff(parsed: Pick<ParsedPdf, 'scope' | 'signatures'>): boolean {
+  return objectsAfterEof(parsed) > 0 && parsed.signatures.length === 0;
+}
+
+/** Why signatures are `null` when {@link signaturesCutOff} holds (SPEC-VERIFY-VERIFY-SIGNATURES-010). */
+export const SIGNATURES_AFTER_EOF_NOTE =
+  'Object definitions follow the last %%EOF marker (scope.afterEof), where ISO 32000-2 §7.5.5 ' +
+  'requires the file to end. An incremental update was probably cut short: what was read is the ' +
+  'revision before it, and the objects after it were not read, so the signature fields could not ' +
+  'be looked for to the end. This is not a document without signatures. Obtain the complete file ' +
+  'to tell whether it is signed.';
+
+/** Added to `note` when signatures were found and objects follow the last `%%EOF` (SPEC-VERIFY-VERIFY-SIGNATURES-010). */
+export const SIGNATURES_AFTER_EOF_PARTIAL_NOTE =
+  'Object definitions follow the last %%EOF marker (scope.afterEof), where ISO 32000-2 §7.5.5 ' +
+  'requires the file to end. An incremental update was probably cut short: the signatures listed ' +
+  'are those of the revision before it, and the objects after it were not read. A later ' +
+  'signature or change may be missing from this list. Obtain the complete file.';
+
+/**
+ * 署名は見つかったが、最後の `%%EOF` の後ろに読んでいないオブジェクトの定義があるときの文。
+ * 無いときは null。
+ */
+export function signaturesAfterEofPartialNote(
+  parsed: Pick<ParsedPdf, 'scope' | 'signatures'>,
+): string | null {
+  return objectsAfterEof(parsed) > 0 && parsed.signatures.length > 0
+    ? SIGNATURES_AFTER_EOF_PARTIAL_NOTE
+    : null;
+}
+
 /** 署名を探せなかった理由。探せたときは null（verify_signatures・evaluate_policy・detect_pades_level）。 */
 export function signaturesNotReadNote(
   parsed: Pick<ParsedPdf, 'isEncrypted' | 'scope' | 'missingObjects' | 'signatures'>,
 ): string | null {
   if (keyNotDerived(parsed)) return SIGNATURES_NOT_READ_NOTE;
   if (signaturesUnreachable(parsed)) return SIGNATURES_UNREACHABLE_NOTE;
+  if (signaturesCutOff(parsed)) return SIGNATURES_AFTER_EOF_NOTE;
   return null;
 }
 

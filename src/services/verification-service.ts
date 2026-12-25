@@ -45,7 +45,9 @@ import {
 import {
   coversEntireFile,
   keyNotDerived,
+  objectsAfterEof,
   readingScopeOf,
+  signaturesCutOff,
   signaturesUnreachable,
 } from './pdf-parser.js';
 import { diffRevisions } from './revision-diff.js';
@@ -746,8 +748,26 @@ async function analyze(parsed: ParsedPdf): Promise<Omit<IntegrityReport, 'scope'
 
   // SPEC-VERIFY-COMMON-OUTPUT-005 (pdf-agent-stack#79): objects the file refers to are
   // missing from the rebuilt table, so "no signature found" is not "no signatures".
-  const notLookedFor = keyNotDerived(parsed) || signaturesUnreachable(parsed);
-  if (signaturesUnreachable(parsed)) {
+  // SPEC-VERIFY-COMMON-OUTPUT-007 (pdf-reader-mcp#151): nor are object definitions after
+  // the last %%EOF — the revision that was read is the one before an unfinished update.
+  const cutOff = signaturesCutOff(parsed);
+  const afterEofObjects = objectsAfterEof(parsed);
+  const notLookedFor = keyNotDerived(parsed) || signaturesUnreachable(parsed) || cutOff;
+  if (afterEofObjects > 0) {
+    // SPEC-VERIFY-VERIFY-INTEGRITY-004
+    notes.push(
+      `${afterEofObjects} object definition(s) follow the last %%EOF marker (scope.afterEof), ` +
+        'where ISO 32000-2 §7.5.5 requires the file to end. An incremental update was probably ' +
+        'cut short: the revisions listed stop before it, and the last append is not among them ' +
+        '(revisionChain.missing: newest).' +
+        (cutOff
+          ? ' The signature counts are null: this is not a document without signatures.'
+          : ''),
+    );
+  }
+  if (cutOff) {
+    // said above
+  } else if (signaturesUnreachable(parsed)) {
     notes.push(
       'The cross-reference table was rebuilt and objects the file refers to are missing from it ' +
         '(scope.missingObjects), so the signatures could not be looked for to the end. The ' +
@@ -853,14 +873,15 @@ async function analyze(parsed: ParsedPdf): Promise<Omit<IntegrityReport, 'scope'
     documentTimestampCount: notLookedFor
       ? null
       : signed.filter((s) => s.isDocumentTimestamp).length,
-    signaturesWithLaterChanges: signaturesUnreachable(parsed) ? null : signaturesWithLaterChanges,
+    signaturesWithLaterChanges:
+      signaturesUnreachable(parsed) || cutOff ? null : signaturesWithLaterChanges,
     certification,
     lastSignatureCoversFile: lastCovers,
     hasDss: parsed.hasDss,
     revisions: cappedRevisions.items,
     revisionsTruncated: cappedRevisions.truncated,
-    revisionChain: chainCoverage(diff),
-    revisionCountAgreement: reconcileRevisionCount(diff, parsed.revisionCount),
+    revisionChain: chainCoverage(diff, afterEofObjects),
+    revisionCountAgreement: reconcileRevisionCount(diff, parsed.revisionCount, afterEofObjects),
     objectChangesAfterLastSignature,
     notes,
   };
@@ -880,12 +901,15 @@ async function analyze(parsed: ParsedPdf): Promise<Omit<IntegrityReport, 'scope'
  */
 function chainCoverage(
   diff: { truncated: boolean; newestSectionUnreadable: boolean } | null,
+  afterEofObjects: number,
 ): RevisionChainCoverage {
   if (!diff) return { status: 'unwalkable', missing: ['oldest', 'newest'] };
   const missing: RevisionChainEnd[] = [];
   // Ordered oldest-end first, matching the order `revisions` is listed in.
   if (diff.truncated) missing.push('oldest');
-  if (diff.newestSectionUnreadable) missing.push('newest');
+  // SPEC-VERIFY-VERIFY-INTEGRITY-004: object definitions after the last %%EOF are an
+  // append no cross-reference section lists — the newest end is absent then too.
+  if (diff.newestSectionUnreadable || afterEofObjects > 0) missing.push('newest');
   return { status: missing.length === 0 ? 'complete' : 'partial', missing };
 }
 
@@ -911,10 +935,13 @@ function reconcileRevisionCount(
     newestSectionUnreadable: boolean;
   } | null,
   startxrefCount: number,
+  afterEofObjects: number,
 ): RevisionCountAgreement {
   const causes: RevisionCountCause[] = [];
   if (diff?.linearized) causes.push('linearised');
-  if (!diff || diff.truncated || diff.newestSectionUnreadable) causes.push('chain-incomplete');
+  if (!diff || diff.truncated || diff.newestSectionUnreadable || afterEofObjects > 0) {
+    causes.push('chain-incomplete');
+  }
   const listed = diff?.revisions.length ?? 0;
   if (listed === startxrefCount) return { status: 'agree', causes };
   return { status: causes.length > 0 ? 'accounted' : 'unaccounted', causes };

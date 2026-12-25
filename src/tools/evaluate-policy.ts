@@ -17,8 +17,11 @@ import { inventoryContent } from '../services/content-inventory.js';
 import {
   keyNotDerived,
   loadPdfDocument,
+  objectsAfterEof,
   parsePdf,
   readingScopeOf,
+  signaturesAfterEofPartialNote,
+  signaturesCutOff,
   signaturesNotReadNote,
   signaturesUnreachable,
 } from '../services/pdf-parser.js';
@@ -100,7 +103,7 @@ Returns:
 
   Size (v0.29.0): the verdict is computed over EVERY signature; facts.signatures lists at most 32 of them and facts.signaturesTruncated = { returned, total } says when it was cut. JSON is never cut by length.
 
-  facts.signatureCount counts signatures and leaves out document timestamps (facts.documentTimestampCount); facts.signatures lists both, so its length can be larger. When the document is encrypted and the key could not be derived, the three are null with facts.note (so are facts.hasDss and facts.padesLevels, and facts.content when not one object could be read), POL-CAUTION-UNSIGNED does not fire, and POL-REVIEW-SIGNATURES-NOT-READ (human_review_required) does instead (v0.35.0): "could not look" is not "unsigned".
+  facts.signatureCount counts signatures and leaves out document timestamps (facts.documentTimestampCount); facts.signatures lists both, so its length can be larger. When the document is encrypted and the key could not be derived, the three are null with facts.note (so are facts.hasDss and facts.padesLevels, and facts.content when not one object could be read), POL-CAUTION-UNSIGNED does not fire, and POL-REVIEW-SIGNATURES-NOT-READ (human_review_required) does instead (v0.35.0): "could not look" is not "unsigned". The same rule fires when object definitions follow the last %%EOF marker (scope.afterEof.objects of 1 or more): an incremental update was probably cut short and what was read is the revision before it. With no signature found the three facts are null; with signatures found they are listed and facts.note says a later signature or change may be missing.
 
   verdict, firedRules (rule IDs with per-rule verdict and reason), advisories (recommendations that do not affect the verdict), and the underlying facts summary.
 
@@ -173,6 +176,7 @@ Examples:
         // the file refers to are missing and no signature dictionary was found.
         const notReadNote = signaturesNotReadNote(parsed);
         const signaturesObserved = notReadNote === null;
+        const partialNote = signaturesAfterEofPartialNote(parsed);
         const evaluation = evaluatePolicy(
           {
             signatures,
@@ -183,7 +187,11 @@ Examples:
             signaturesObserved,
             ...(signaturesUnreachable(parsed)
               ? { signaturesNotReadCause: 'missing-objects' as const }
-              : {}),
+              : signaturesCutOff(parsed)
+                ? { signaturesNotReadCause: 'objects-after-eof' as const }
+                : {}),
+            // SPEC-VERIFY-EVALUATE-POLICY-006 (pdf-reader-mcp#151)
+            objectsAfterEof: objectsAfterEof(parsed),
           },
           params.profile,
         );
@@ -220,7 +228,11 @@ Examples:
             // v0.29.0 (#18): the verdict above was computed over every
             // signature; only this listing is capped.
             signatures: signaturesObserved ? factSignatures.items : null,
-            ...(notReadNote === null ? {} : { note: notReadNote }),
+            ...(notReadNote !== null
+              ? { note: notReadNote }
+              : partialNote !== null
+                ? { note: partialNote }
+                : {}),
             signaturesTruncated: factSignatures.truncated,
             revisionCount: integrity.revisionCount,
             incrementalUpdateCount: integrity.incrementalUpdateCount,

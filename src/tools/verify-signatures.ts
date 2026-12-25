@@ -6,7 +6,12 @@ import { z } from 'zod';
 import { MAX_SIGNATURES, ResponseFormat, RevocationMode } from '../constants.js';
 import { PdfToolInputShape, RevocationOptionShape } from '../schemas/common.js';
 import type { FileByteSource } from '../services/file-byte-source.js';
-import { parsePdfSource, readingScopeOf, signaturesNotReadNote } from '../services/pdf-parser.js';
+import {
+  parsePdfSource,
+  readingScopeOf,
+  signaturesAfterEofPartialNote,
+  signaturesNotReadNote,
+} from '../services/pdf-parser.js';
 import { verifySignatures } from '../services/verification-service.js';
 import type { SignatureVerificationResult } from '../types.js';
 import { handleStructuredError } from '../utils/error-handler.js';
@@ -58,7 +63,7 @@ Trust anchors and trusted OCSP responders are not tool arguments (removed in 0.3
 For each signature this tool: recomputes the ByteRange digest and compares it with the CMS messageDigest attribute, verifies the CMS/PKCS#7 signature value against the signer certificate, verifies any RFC 3161 signature timestamp, evaluates the certificate chain against trust anchors, and checks revocation status.
 
 Returns:
-  An object of the form { scope, signatures: [...] }. The top level changed from an array to an object in v0.21.0 - read .signatures for the list. signatures is null - not [] - when the document is encrypted and the key could not be derived (supply password); note then says why. [] means the fields were looked for and none is signed (v0.35.0).
+  An object of the form { scope, signatures: [...] }. The top level changed from an array to an object in v0.21.0 - read .signatures for the list. signatures is null - not [] - when the document is encrypted and the key could not be derived (supply password); note then says why. [] means the fields were looked for and none is signed (v0.35.0). signatures is also null when object definitions follow the last %%EOF marker (scope.afterEof.objects of 1 or more) and no signature was found: an incremental update was probably cut short and only the revision before it was read. When signatures were found in such a file they are listed, and note says a later signature or change may be missing.
 
   Size (v0.29.0): a JSON response is never cut by length. At most 32 signature fields are verified (file order); when the file has more, signaturesTruncated = { returned, total } is set and the remaining fields are NOT verified — evaluate_policy verifies every field. A markdown response is cut at 50,000 characters with a visible marker.
 
@@ -107,7 +112,10 @@ Examples:
         // looked for — say so instead of returning an empty list.
         // SPEC-VERIFY-VERIFY-SIGNATURES-009 (pdf-agent-stack#79): nor when objects the
         // file refers to are missing and no signature dictionary was found.
+        // SPEC-VERIFY-VERIFY-SIGNATURES-010 (pdf-reader-mcp#151): nor when object
+        // definitions follow the last %%EOF; with signatures found, say that more may exist.
         const notRead = signaturesNotReadNote(parsed);
+        const partial = signaturesAfterEofPartialNote(parsed);
         const result: SignatureVerificationResult =
           notRead !== null
             ? {
@@ -119,6 +127,7 @@ Examples:
             : {
                 scope: readingScopeOf(parsed.scope, parsed.missingObjects),
                 signatures,
+                ...(partial === null ? {} : { note: partial }),
                 signaturesTruncated:
                   fieldCount > MAX_SIGNATURES
                     ? { returned: signatures.length, total: fieldCount }

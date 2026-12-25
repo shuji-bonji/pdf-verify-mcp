@@ -133,6 +133,19 @@ export function formatReadingScope(scope: ReadingScope): string[] {
         'the file may have been cut short.**',
     );
   }
+  // SPEC-VERIFY-COMMON-OUTPUT-006 (pdf-reader-mcp#151)
+  if (scope.afterEof && scope.afterEof.objects > 0) {
+    lines.push(
+      `  - **${scope.afterEof.objects} object definition(s) (${scope.afterEof.bytes} byte(s)) follow ` +
+        'the last %%EOF marker. An incremental update was probably cut short: what was read is ' +
+        'the revision before it, and those objects were not read.**',
+    );
+  } else if (scope.afterEof && scope.afterEof.bytes > 0) {
+    lines.push(
+      `  - ${scope.afterEof.bytes} byte(s) that are not white space follow the last %%EOF marker ` +
+        '(no object definition among them).',
+    );
+  }
   if (scope.continuedPastStop) {
     lines.push(
       '  - The chain stopped before the end; reading continued from the `startxref` values, ' +

@@ -133,7 +133,13 @@ export interface PolicyFacts {
    * objects the file refers to are missing from it, with no signature dictionary
    * found (SPEC-VERIFY-EVALUATE-POLICY-005). Absent = the key could not be derived.
    */
-  signaturesNotReadCause?: 'key-not-derived' | 'missing-objects';
+  signaturesNotReadCause?: 'key-not-derived' | 'missing-objects' | 'objects-after-eof';
+  /**
+   * Object definitions found after the last `%%EOF` (`scope.afterEof.objects`,
+   * SPEC-VERIFY-EVALUATE-POLICY-006). 1 or more: an incremental update was probably cut
+   * short and what was read is the revision before it. Absent = 0.
+   */
+  objectsAfterEof?: number;
 }
 
 export interface FiredRule {
@@ -244,6 +250,20 @@ const RULES: RuleDef[] = [
     ruleId: 'POL-REVIEW-SIGNATURES-NOT-READ',
     verdict: 'human_review_required',
     applies: (f) => {
+      // SPEC-VERIFY-EVALUATE-POLICY-006 (pdf-reader-mcp#151): object definitions after the
+      // last %%EOF. Fires with or without signatures found — a policy, not a reading of
+      // ISO 32000-2: with part of the file unread, "unsigned" and "these are all the
+      // signatures" are both more than was observed.
+      if ((f.objectsAfterEof ?? 0) > 0) {
+        const found = f.signatures.length > 0;
+        return (
+          `${f.objectsAfterEof} object definition(s) follow the last %%EOF marker (scope.afterEof), where ISO 32000-2 §7.5.5 requires the file to end. An incremental update was probably cut short: what was read is the revision before it, and the objects after it were not read. ` +
+          (found
+            ? 'The signatures found belong to that earlier revision; a later signature or change may be missing'
+            : 'Whether the document is signed is unknown') +
+          ' — obtain the complete file'
+        );
+      }
       if (signaturesObserved(f)) return null;
       // SPEC-VERIFY-EVALUATE-POLICY-005 (pdf-agent-stack#79): the reason names what
       // actually stopped the search; a truncated file is not an encrypted one.
