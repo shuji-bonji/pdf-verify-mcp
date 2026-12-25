@@ -1,6 +1,6 @@
 ---
-approved:
-pr:
+approved: 2026-12-26
+pr: 93
 implementation: required
 targets: [common-output, verify-signatures, detect-pades-level, evaluate-policy, verify-integrity]
 ---
