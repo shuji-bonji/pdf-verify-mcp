@@ -341,3 +341,90 @@ describe('SPEC-VERIFY-VERIFY-INTEGRITY-004 最後の %%EOF の後ろにオブジ
     expect(body.revisionChain).toEqual({ status: 'complete', missing: [] });
   });
 });
+
+describe('SPEC-VERIFY-COMMON-OUTPUT-008 markdown の scope に、最後の %%EOF の後ろにあるものを 1 行で書く', () => {
+  for (const [tool, extra] of SEVEN_TOOLS) {
+    it(`SPEC-VERIFY-COMMON-OUTPUT-008 増分更新の途中で切れたファイル: ${tool} の markdown`, async () => {
+      const { text } = await call(tool, {
+        filePath: files.cutInUpdate,
+        responseFormat: 'markdown',
+        ...extra,
+      });
+      expect(text).toMatch(
+        /\d+ object definition\(s\) \(\d+ byte\(s\)\) follow the last %%EOF marker/,
+      );
+      expect(text).toContain('probably cut short');
+    });
+
+    it(`SPEC-VERIFY-COMMON-OUTPUT-008 オブジェクトでないバイトが後ろにあるファイル: ${tool} の markdown`, async () => {
+      const { text } = await call(tool, {
+        filePath: files.someData,
+        responseFormat: 'markdown',
+        ...extra,
+      });
+      expect(text).toContain('8 byte(s) that are not white space follow the last %%EOF marker');
+      expect(text).toContain('no object definition');
+      expect(text).not.toContain('cut short');
+    });
+
+    it(`SPEC-VERIFY-COMMON-OUTPUT-008 壊れていない文書: ${tool} の markdown に行が無い`, async () => {
+      const { text } = await call(tool, {
+        filePath: files.whole,
+        responseFormat: 'markdown',
+        ...extra,
+      });
+      expect(text).not.toContain('follow the last %%EOF marker');
+    });
+  }
+});
+
+describe('SPEC-VERIFY-EVALUATE-POLICY-007 署名が見つかり、最後の %%EOF の後ろにオブジェクトがあるときは、facts.note に読んでいない分があることを書く', () => {
+  it('SPEC-VERIFY-EVALUATE-POLICY-007 2 つ目の署名を足した増分の途中で切れたファイル', async () => {
+    const { body } = await call('evaluate_policy', {
+      filePath: files.signedThenCut,
+      profile: 'general',
+      responseFormat: 'json',
+    });
+    const facts = body.facts as { signatures: unknown[]; note?: string };
+    expect(facts.signatures).toHaveLength(1);
+    expect(facts.note).toContain('scope.afterEof');
+    expect(facts.note).toContain('may be missing');
+    expect(facts.note).not.toContain('not a document without signatures');
+  });
+
+  it('SPEC-VERIFY-EVALUATE-POLICY-007 壊れていない署名付きの文書には facts.note が無い', async () => {
+    const { body } = await call('evaluate_policy', {
+      filePath: files.whole,
+      profile: 'general',
+      responseFormat: 'json',
+    });
+    expect(body.facts).not.toHaveProperty('note');
+  });
+
+  it('SPEC-VERIFY-EVALUATE-POLICY-007 署名が見つからなかったときの facts.note は、署名を探せなかった理由のまま', async () => {
+    const { body } = await call('evaluate_policy', {
+      filePath: files.cutInUpdate,
+      profile: 'general',
+      responseFormat: 'json',
+    });
+    const facts = body.facts as { signatures: null; note?: string };
+    expect(facts.signatures).toBeNull();
+    expect(facts.note).toContain('not a document without signatures');
+  });
+});
+
+describe('SPEC-VERIFY-EVALUATE-POLICY-007 facts.note の文は verify_signatures の note と同じ', () => {
+  it('SPEC-VERIFY-EVALUATE-POLICY-007 2 つ目の署名を足した増分の途中で切れたファイルで、2 つのツールの文が同じ', async () => {
+    const policy = await call('evaluate_policy', {
+      filePath: files.signedThenCut,
+      profile: 'general',
+      responseFormat: 'json',
+    });
+    const signatures = await call('verify_signatures', {
+      filePath: files.signedThenCut,
+      responseFormat: 'json',
+    });
+    expect(typeof signatures.body.note).toBe('string');
+    expect((policy.body.facts as { note?: string }).note).toBe(signatures.body.note);
+  });
+});

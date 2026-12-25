@@ -39,4 +39,4 @@ targets: [common-output, evaluate-policy]
 ## Impact
 
 - `openspec/specs/common-output/spec.md`・`openspec/specs/evaluate-policy/spec.md` に要求が 1 つずつ増える。
-- `tests/unit/objects-after-eof.test.ts` に受入テストが 24 件増える（7 ツール × 3 場合 + 3 件）。手元では、いまの `src/` で 24 件とも通り、該当の実装を外すと 15 件が落ちることを確かめてあります（落ちない 9 件は「行を書かない」「`facts.note` が無い・今までどおり」を固定するテスト）。
+- `tests/unit/objects-after-eof.test.ts` に受入テストが 25 件増える（7 ツール × 3 場合 + 4 件）。手元では、いまの `src/` で全部通り、該当の実装を外すと 15 件が落ちることを確かめてあります（落ちない 9 件は「行を書かない」「`facts.note` が無い・今までどおり」を固定するテスト）。

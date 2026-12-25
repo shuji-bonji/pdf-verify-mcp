@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Specification and tests only; no behaviour change. Two behaviours that shipped in 0.48.0 without a
+  requirement are now written down and covered by acceptance tests: the Markdown `scope` line about
+  what follows the last `%%EOF` marker (SPEC-VERIFY-COMMON-OUTPUT-008), and `evaluate_policy`'s
+  `facts.note` when signatures were found and object definitions follow the last `%%EOF`
+  (SPEC-VERIFY-EVALUATE-POLICY-007). `evaluate_policy`'s Markdown still does not print that
+  `facts.note`; the fired rule's reason and the `scope` line carry the same information.
+
 ## [0.48.0] - 2026-12-26
 
 ### Fixed
