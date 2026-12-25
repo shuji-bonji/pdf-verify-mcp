@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.48.0] - 2026-12-26
 
 ### Fixed
 
@@ -38,7 +38,9 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
-- `@normativepdf/recover` 0.2.3 → 0.3.0.
+- `@normativepdf/recover` 0.2.3 → 0.3.0 and `@shuji-bonji/pdf-constraints` 0.11.1 → 0.11.2 (the
+  same tables and checks, on recover 0.3.0); `npm ls` shows one copy of recover and of
+  normativepdf.
 
 ### Still not detected
 
