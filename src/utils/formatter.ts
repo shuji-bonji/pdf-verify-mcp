@@ -243,10 +243,13 @@ export function formatSignatureReports(result: SignatureVerificationResult): str
 /**
  * One line saying how much of the history the revision list covers.
  *
- * The wording names **which end** is absent rather than the cause; the cause
- * stays in `notes`, where there is room for it.
+ * The wording names **which end** is absent, with a short reason for the newest
+ * end read from `scope` (SPEC-VERIFY-VERIFY-INTEGRITY-005). `missing` holds
+ * `newest` in two cases — the last `startxref` was unreadable, or object
+ * definitions follow the last `%%EOF` — and the line must not give the first
+ * reason for the second. The full account stays in `notes`.
  */
-function revisionChainLine(coverage: RevisionChainCoverage): string {
+function revisionChainLine(coverage: RevisionChainCoverage, scope: ReadingScope): string {
   if (coverage.status === 'unwalkable') {
     return 'Revision history: **NOT DETERMINED** — no cross-reference section could be read, so no revision is listed. This is not "nothing changed".';
   }
@@ -257,10 +260,20 @@ function revisionChainLine(coverage: RevisionChainCoverage): string {
     .map((end) =>
       end === 'oldest'
         ? 'the oldest revisions (the chain ended before the original one)'
-        : 'the newest revision (the last "startxref" was unreadable, so an older entry point was used)',
+        : `the newest revision (${newestMissingReason(scope)})`,
     )
     .join(' and ');
   return `Revision history: **PARTIAL** — ${ends} ${coverage.missing.length > 1 ? 'are' : 'is'} not in the list below`;
+}
+
+/** Why the newest end is absent, from the two facts `scope` carries about it. */
+function newestMissingReason(scope: ReadingScope): string {
+  const unreadable = 'the last "startxref" was unreadable, so an older entry point was used';
+  const afterEof =
+    'object definitions follow the last %%EOF marker, so the last append was not read';
+  const objectsAfterEof = (scope.afterEof?.objects ?? 0) > 0;
+  if (!objectsAfterEof) return unreadable;
+  return scope.newestSectionUnreadable ? `${unreadable}; ${afterEof}` : afterEof;
 }
 
 /**
@@ -301,7 +314,7 @@ export function formatIntegrityReport(report: IntegrityReport): string {
   // has already formed a view of the file by the time a note at the bottom says
   // the chain was cut. The object-level section below is skipped entirely when
   // the cut leaves a single revision, so this line is the only place it appears.
-  lines.push(`- ${revisionChainLine(report.revisionChain)}`);
+  lines.push(`- ${revisionChainLine(report.revisionChain, report.scope)}`);
   const countLine = revisionCountLine(report);
   if (countLine) lines.push(`- ${countLine}`);
   lines.push(

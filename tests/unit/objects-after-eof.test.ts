@@ -19,6 +19,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { PDFDocument } from 'pdf-lib';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildServer } from '../../src/server.js';
+import { appendIncrementalUpdate } from '../helpers/signed-pdf.js';
 
 const FIXTURE = fileURLToPath(new URL('../fixtures/incremental-signed.pdf', import.meta.url));
 
@@ -38,6 +39,8 @@ const files = {
   unsigned: '',
   /** 壊れていない無署名の後ろに `SomeData` */
   someData: '',
+  /** 切っていない署名付きの後ろに、`startxref` が読める節を指していない増分がある */
+  startxrefUnreadable: '',
 };
 
 interface Body {
@@ -102,6 +105,7 @@ beforeAll(async () => {
   const unsigned = await doc.save();
   await put('unsigned', unsigned);
   await put('someData', concat(unsigned, latin1('SomeData')));
+  await put('startxrefUnreadable', appendIncrementalUpdate(whole));
 });
 
 const SEVEN_TOOLS: Array<[string, Record<string, unknown>]> = [
@@ -426,5 +430,38 @@ describe('SPEC-VERIFY-EVALUATE-POLICY-007 facts.note の文は verify_signatures
     });
     expect(typeof signatures.body.note).toBe('string');
     expect((policy.body.facts as { note?: string }).note).toBe(signatures.body.note);
+  });
+});
+
+describe('SPEC-VERIFY-VERIFY-INTEGRITY-005 markdown の Revision history の行は、一覧に最後の追記が無い理由を scope から書く', () => {
+  const historyLine = async (filePath: string): Promise<string> => {
+    const { text } = await call('verify_integrity', { filePath, responseFormat: 'markdown' });
+    const line = text.split('\n').find((l) => l.startsWith('- Revision history:'));
+    if (line === undefined) throw new Error('no "Revision history" line in the body');
+    return line;
+  };
+
+  it('SPEC-VERIFY-VERIFY-INTEGRITY-005 増分更新の途中で切れたファイル', async () => {
+    const line = await historyLine(files.cutInUpdate);
+    expect(line).toContain('**PARTIAL**');
+    expect(line).toContain('follow the last %%EOF marker');
+    expect(line).not.toContain('was unreadable');
+  });
+
+  it('SPEC-VERIFY-VERIFY-INTEGRITY-005 最後の startxref が読めない文書は今までどおり', async () => {
+    const json = await call('verify_integrity', {
+      filePath: files.startxrefUnreadable,
+      responseFormat: 'json',
+    });
+    expect(json.body.revisionChain).toEqual({ status: 'partial', missing: ['newest'] });
+    const line = await historyLine(files.startxrefUnreadable);
+    expect(line).toContain('the last "startxref" was unreadable');
+    expect(line).not.toContain('follow the last %%EOF marker');
+  });
+
+  it('SPEC-VERIFY-VERIFY-INTEGRITY-005 壊れていない文書は今までどおり', async () => {
+    expect(await historyLine(files.whole)).toBe(
+      '- Revision history: complete (walked back to the original revision)',
+    );
   });
 });

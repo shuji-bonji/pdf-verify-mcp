@@ -2,7 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.48.1] - 2026-12-26
+
+### Fixed
+
+- `verify_integrity` (Markdown): the `Revision history` line no longer says `the last "startxref" was
+  unreadable` for a file whose incremental update was cut short. Since 0.48.0 `revisionChain.missing`
+  also holds `newest` when object definitions follow the last `%%EOF` marker
+  (`scope.afterEof.objects` ≥ 1), but the line still gave the older reason. The reason is now read
+  from `scope` (SPEC-VERIFY-VERIFY-INTEGRITY-005): `object definitions follow the last %%EOF marker,
+  so the last append was not read` in that case, the `startxref` wording only when
+  `scope.newestSectionUnreadable` is true, and both when both hold. JSON is unchanged, and so is the
+  Markdown for every other file. Not caught earlier because the acceptance tests for 0.48.0 read the
+  JSON `revisionChain` and the `scope` line, not this line.
 
 ### Changed
 
