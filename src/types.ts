@@ -457,7 +457,10 @@ export type DocMdpAssessment = 'permitted' | 'violated' | 'indeterminate';
  * - `signature` — signature dictionaries, document timestamps, DSS. P=2: "signing"
  *   (and the P=1 DSS/DTS exception in the same row)
  * - `annotation` — a non-Widget annotation. P=3: "annotation creation, deletion,
- *   and modification"
+ *   and modification". Also what the `/AP` of such an annotation reaches (its
+ *   appearance stream and that stream's resources) when the same revision
+ *   wrote the annotation and page content cannot draw the object
+ *   (SPEC-VERIFY-VERIFY-INTEGRITY-006 / 007)
  * - `housekeeping` — objects that a *permitted* change necessarily drags along:
  *   the page whose `/Annots` gained an entry, the catalog, the `/Info`
  *   dictionary, the XMP stream. Measured: a lawful P=3 annotation addition

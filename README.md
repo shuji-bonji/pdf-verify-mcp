@@ -55,6 +55,24 @@ its own `/Type` says. A certificate stream carries only `/Length`, and a VRI dic
 a P=2 or P=3 document was reported as a violation (#42). Table 257 does not count an update that
 only adds a DSS and document timestamps as a change.
 
+What the `/AP` of a non-Widget annotation reaches — its appearance stream and that stream's
+resources — is classified as `annotation` when the same update added or rewrote the annotation;
+the role starts with `annotation appearance`. An appearance stream says
+`/Type /XObject /Subtype /Form`, so classified on its own it read as `content`, and an annotation
+with an appearance added to a P=3 document was reported as a violation (#96). Three things keep
+this from letting a real change through:
+
+- an object that page content can also draw — reached from the `/Contents` or `/Resources` of a
+  page-tree node, in that revision or after the newest one — keeps its own class (`content`);
+- when the page side cannot be read to the end, the object is `unknown`, so the assessment is
+  `indeterminate`;
+- an appearance stream rewritten without its annotation being rewritten, an object no annotation
+  references, and structure elements or optional-content groups stay `content`.
+
+Not covered: the appearance of a Widget stays `content`, so a visible signature added to a P=2
+document is still reported as a violation (#99). A page dictionary whose `/Contents` or
+`/Resources` now point at other existing objects is still `housekeeping` (#100).
+
 ### `violationAssessment` is three-valued
 
 | Value | Meaning |

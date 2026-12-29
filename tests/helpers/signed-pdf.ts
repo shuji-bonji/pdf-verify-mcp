@@ -771,7 +771,13 @@ export function appendObjectRevision(
     }
     cursor = end + 1;
   }
-  const size = (numbers[numbers.length - 1] ?? 0) + 1;
+  // /Size は「この文書の最大のオブジェクト番号 + 1」（ISO 32000-2 Table 15）。この増分が
+  // 番号の小さいオブジェクトだけを書き直すときに、前の版の値より小さくしない。
+  const previousSize = Number.parseInt(
+    /\/Size\s+(\d+)/.exec(text.slice(prevStartxrefIndex - 400))?.[1] ?? '0',
+    10,
+  );
+  const size = Math.max(previousSize, (numbers[numbers.length - 1] ?? 0) + 1);
   chunk += `${table}trailer\n<< /Size ${size} /Root ${root} 0 R /Prev ${prevStartxref} >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
 
   const extra = Buffer.from(chunk, 'latin1');

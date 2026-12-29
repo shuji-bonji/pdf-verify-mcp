@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- `verify_integrity`: an annotation with an appearance stream added to a document certified with
+  DocMDP `P=3` is no longer reported as a violation (#96). The appearance stream (`/AP /N`, a
+  `/Type /XObject /Subtype /Form` stream) and its resources were classified as `content` from their
+  own `/Type`, without looking at what references them, so `certification.violationAssessment` was
+  `violated` and `evaluate_policy` fired `POL-REVIEW-DOCMDP-VIOLATION` (`human_review_required`).
+  Reproduced with pdf-writer-mcp 0.43.2 `add_annotation` on a pyHanko-certified file. Not caught
+  earlier because every annotation fixture in the tests had no `/AP`.
+  - What the `/AP` of a non-Widget annotation reaches is now `changeClass: "annotation"` when the
+    same revision added or rewrote that annotation; `role` starts with `annotation appearance`
+    (SPEC-VERIFY-VERIFY-INTEGRITY-006). `P=1` and `P=2` documents still read `violated`.
+  - An object that page content can also draw — reached from the `/Contents` or `/Resources` of a
+    page-tree node, in that revision or after the newest one — keeps its own class. When the page
+    side cannot be read to the end the object is `unknown`, so the assessment is `indeterminate`,
+    never `permitted` (SPEC-VERIFY-VERIFY-INTEGRITY-007).
+  - Unchanged: an appearance stream rewritten without its annotation, an object no annotation
+    references, structure elements and optional-content groups stay `content`
+    (SPEC-VERIFY-VERIFY-INTEGRITY-008).
+  - Still not detected or still wrong: a Widget's appearance stays `content`, so a visible
+    signature added to a `P=2` document is still reported as a violation (#99); a page dictionary
+    whose `/Contents` or `/Resources` were pointed at other existing objects is still
+    `housekeeping` and reads `permitted` (#100); an annotation dictionary inside an object stream
+    or without `/Type` is still `unknown`.
+  - The clause text (ISO 32000-2 Table 257, §12.5.5) was not re-read for this change; the reading
+    of Table 257 is the one already quoted in `verification-service.ts`.
+
 ## [0.48.1] - 2026-12-26
 
 ### Fixed

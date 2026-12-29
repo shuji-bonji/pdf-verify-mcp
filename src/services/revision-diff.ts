@@ -343,6 +343,12 @@ class RevisionView {
     private readonly entries: ReadonlyMap<number, XrefEntry>,
   ) {}
 
+  /** false when the number resolves to the null object here (absent or free, §7.3.10) */
+  resolves(objectNumber: number): boolean {
+    const entry = this.entries.get(objectNumber);
+    return entry !== undefined && !readsAsNull(entry);
+  }
+
   async load(objectNumber: number, depth = 0): Promise<CosObject | null> {
     const entry = this.entries.get(objectNumber);
     if (!entry || depth > 1) return null;
@@ -441,6 +447,152 @@ async function dssObjectNumbers(
 }
 
 /* ------------------------------------------------------------------ *
+ * objects reachable from an annotation's appearance
+ * (SPEC-VERIFY-VERIFY-INTEGRITY-006)
+ * ------------------------------------------------------------------ */
+
+/** Role of what a changed non-Widget annotation's /AP reaches */
+const APPEARANCE_ROLE = 'annotation appearance';
+/** Same, when the page side could not be read to the end */
+const APPEARANCE_ROLE_UNDETERMINED = 'annotation appearance (use by page content not determined)';
+/**
+ * Entries not followed below an /AP dictionary. They lead out of the
+ * appearance (the page tree, optional content, metadata, private data), and
+ * what they reach is not "the annotation's appearance".
+ */
+const APPEARANCE_SKIP_KEYS: ReadonlySet<string> = new Set([
+  'Parent',
+  'OC',
+  'Properties',
+  'Metadata',
+  'PieceInfo',
+  'Ref',
+  'AF',
+]);
+/** The page side only refuses to climb back up the page tree. */
+const PAGE_SKIP_KEYS: ReadonlySet<string> = new Set(['Parent']);
+/** Objects one appearance walk may visit. Past it, the rest keeps its own class. */
+const APPEARANCE_WALK_LIMIT = 2_000;
+/** Objects one page-side walk may visit. Past it, the answer is "not determined". */
+const PAGE_WALK_LIMIT = 100_000;
+/** Types that are never an appearance resource, whatever references them. */
+const NEVER_APPEARANCE_TYPES: ReadonlySet<string> = new Set([
+  'StructTreeRoot',
+  'StructElem',
+  'OCG',
+  'OCMD',
+]);
+
+interface Reach {
+  found: Set<number>;
+  /** false when an object could not be read or the limit was hit */
+  complete: boolean;
+}
+
+function dictOf(value: CosObject | null | undefined): CosDict | null {
+  return value?.kind === 'dict' ? value : value?.kind === 'stream' ? value.dict : null;
+}
+
+/**
+ * Every object number reachable from `starts` through indirect references,
+ * read through one revision's view. A reference to the null object (§7.3.10)
+ * is recorded and not followed; an object that exists but cannot be read
+ * makes the result incomplete.
+ */
+async function reachableFrom(
+  view: RevisionView,
+  starts: readonly CosObject[],
+  skipKeys: ReadonlySet<string>,
+  limit: number,
+  into: Reach = { found: new Set<number>(), complete: true },
+): Promise<Reach> {
+  const stack: CosObject[] = [...starts];
+  for (let value = stack.pop(); value !== undefined; value = stack.pop()) {
+    if (value.kind === 'ref') {
+      if (into.found.has(value.objectNumber)) continue;
+      if (into.found.size >= limit) {
+        into.complete = false;
+        break;
+      }
+      into.found.add(value.objectNumber);
+      if (!view.resolves(value.objectNumber)) continue;
+      const loaded = await view.load(value.objectNumber);
+      if (loaded === null) into.complete = false;
+      else stack.push(loaded);
+    } else if (value.kind === 'array') {
+      stack.push(...value.items);
+    } else {
+      const dict = dictOf(value);
+      if (!dict) continue;
+      for (const [key, entry] of dict.entries) if (!skipKeys.has(key)) stack.push(entry);
+    }
+  }
+  return into;
+}
+
+/**
+ * Object numbers that page content can draw in this view: whatever the
+ * /Contents and /Resources of every page-tree node reach. /Annots is not
+ * followed — an annotation's appearance is not page content.
+ */
+async function pageContentObjectNumbers(
+  view: RevisionView,
+  root: CosObject | undefined,
+): Promise<Reach> {
+  const reach: Reach = { found: new Set<number>(), complete: true };
+  const catalog = root?.kind === 'ref' ? dictOf(await view.load(root.objectNumber)) : null;
+  const pagesRoot = entryOf(catalog, 'Pages');
+  if (!catalog || pagesRoot === undefined) return { ...reach, complete: false };
+
+  const visited = new Set<number>();
+  const nodes: CosObject[] = [pagesRoot];
+  for (let node = nodes.pop(); node !== undefined; node = nodes.pop()) {
+    let value: CosObject | null = node;
+    if (node.kind === 'ref') {
+      if (visited.has(node.objectNumber)) continue;
+      visited.add(node.objectNumber);
+      if (visited.size > PAGE_WALK_LIMIT) {
+        reach.complete = false;
+        break;
+      }
+      if (!view.resolves(node.objectNumber)) continue;
+      value = await view.load(node.objectNumber);
+      if (value === null) {
+        reach.complete = false;
+        continue;
+      }
+    }
+    const dict = dictOf(value);
+    if (!dict) continue;
+    const starts = [entryOf(dict, 'Contents'), entryOf(dict, 'Resources')].filter(
+      (entry): entry is CosObject => entry !== undefined,
+    );
+    await reachableFrom(view, starts, PAGE_SKIP_KEYS, PAGE_WALK_LIMIT, reach);
+    let kids = entryOf(dict, 'Kids');
+    if (kids?.kind === 'ref') {
+      const loaded = view.resolves(kids.objectNumber) ? await view.load(kids.objectNumber) : null;
+      if (loaded === null && view.resolves(kids.objectNumber)) reach.complete = false;
+      kids = loaded ?? undefined;
+    }
+    if (kids?.kind === 'array') nodes.push(...kids.items);
+  }
+  return reach;
+}
+
+/** What the /AP of the given annotations reaches in this view. */
+async function appearanceObjectNumbers(
+  view: RevisionView,
+  annotations: readonly number[],
+): Promise<Set<number>> {
+  const starts: CosObject[] = [];
+  for (const objectNumber of annotations) {
+    const appearance = entryOf(dictOf(await view.load(objectNumber)), 'AP');
+    if (appearance !== undefined) starts.push(appearance);
+  }
+  return (await reachableFrom(view, starts, APPEARANCE_SKIP_KEYS, APPEARANCE_WALK_LIMIT)).found;
+}
+
+/* ------------------------------------------------------------------ *
  * public entry point
  * ------------------------------------------------------------------ */
 
@@ -490,6 +642,25 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
 
   // The catalog in force: this section's trailer /Root, or the last one seen.
   let root: CosObject | undefined;
+
+  // The document as it stands after the newest revision, and what its pages
+  // draw. Built on first use (SPEC-VERIFY-VERIFY-INTEGRITY-006).
+  let newestPageContent: Promise<Reach> | null = null;
+  const pageContentOfNewest = (): Promise<Reach> => {
+    if (!newestPageContent) {
+      const entries = new Map<number, XrefEntry>();
+      let newestRoot: CosObject | undefined;
+      for (const section of walked.sections) {
+        for (const [objectNumber, entry] of section.entries) entries.set(objectNumber, entry);
+        newestRoot = section.trailer.entries.get('Root') ?? newestRoot;
+      }
+      newestPageContent = pageContentObjectNumbers(
+        new RevisionView(bytes, walked.origin, entries),
+        newestRoot,
+      );
+    }
+    return newestPageContent;
+  };
 
   for (const [index, section] of walked.sections.entries()) {
     const eof = indexOfBytes(bytes, '%%EOF', section.offset);
@@ -543,10 +714,9 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
     // through this revision's view, so an object later dropped from the DSS
     // is still DSS data in the revision that wrote it.
     root = section.trailer.entries.get('Root') ?? root;
-    const fromDss =
-      index > 0 && raw.length > 0
-        ? await dssObjectNumbers(new RevisionView(bytes, walked.origin, new Map(seen)), root)
-        : new Set<number>();
+    const view =
+      index > 0 && raw.length > 0 ? new RevisionView(bytes, walked.origin, new Map(seen)) : null;
+    const fromDss = view ? await dssObjectNumbers(view, root) : new Set<number>();
 
     // Typing means reading the object's raw bytes, so it is done for a bounded
     // candidate set rather than for every object of a full save. Candidates are
@@ -555,20 +725,66 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
     const candidates = raw
       .sort((a, b) => Number(a.selfXref) - Number(b.selfXref) || a.objectNumber - b.objectNumber)
       .slice(0, MAX_CHANGES_PER_REVISION * PEEK_BUDGET_FACTOR);
-    const typed = candidates.map(({ objectNumber, entry, change, selfXref }) => {
+    const peekedCandidates = candidates.map((candidate) => {
+      const { entry, selfXref } = candidate;
       // §7.5.2 — the entry's offset is measured from the header, not byte 0.
       const peeked =
         entry.type === 'in-use' ? peekObject(bytes, walked.origin + entry.offset) : null;
       const bookkeeping = selfXref || peeked?.type === 'XRef' || peeked?.type === 'ObjStm';
+      return { ...candidate, peeked, bookkeeping, ownClass: classifyChange(peeked, bookkeeping) };
+    });
+
+    // SPEC-VERIFY-VERIFY-INTEGRITY-006 (#96): what the /AP of a non-Widget
+    // annotation written by this revision reaches is part of that annotation,
+    // whatever its own /Type says — unless page content can draw it too, in
+    // this revision or in the newest one. Then it stays what its own bytes say.
+    const changedAnnotations = peekedCandidates
+      .filter((c) => c.change !== 'freed' && c.ownClass === 'annotation')
+      .map((c) => c.objectNumber);
+    const fromAppearance =
+      view && changedAnnotations.length > 0
+        ? await appearanceObjectNumbers(view, changedAnnotations)
+        : new Set<number>();
+    const isAppearancePart = (c: (typeof peekedCandidates)[number]): boolean =>
+      c.change !== 'freed' &&
+      fromAppearance.has(c.objectNumber) &&
+      (c.ownClass === 'content' || c.ownClass === 'unknown') &&
+      !NEVER_APPEARANCE_TYPES.has(c.peeked?.type ?? '');
+    let pageContent: Reach = { found: new Set<number>(), complete: true };
+    if (view && peekedCandidates.some(isAppearancePart)) {
+      const here = await pageContentObjectNumbers(view, root);
+      const newest = await pageContentOfNewest();
+      pageContent = {
+        found: new Set([...here.found, ...newest.found]),
+        complete: here.complete && newest.complete,
+      };
+    }
+
+    const typed = peekedCandidates.map((candidate) => {
+      const { objectNumber, entry, change, peeked, bookkeeping, ownClass } = candidate;
       const validationData = !bookkeeping && change !== 'freed' && fromDss.has(objectNumber);
+      const appearance =
+        !validationData && isAppearancePart(candidate) && !pageContent.found.has(objectNumber);
+      let role = describeRole(peeked);
+      let changeClass = ownClass;
+      if (validationData) {
+        role = DSS_ROLE;
+        changeClass = 'signature';
+      } else if (appearance && pageContent.complete) {
+        role = role ? `${APPEARANCE_ROLE}: ${role}` : APPEARANCE_ROLE;
+        changeClass = 'annotation';
+      } else if (appearance) {
+        role = APPEARANCE_ROLE_UNDETERMINED;
+        changeClass = 'unknown';
+      }
       const item: RevisionObjectChange = {
         objectNumber,
         generation: generationOf(entry),
         change,
         type: peeked?.type ?? null,
         subtype: peeked?.subtype ?? null,
-        role: validationData ? DSS_ROLE : describeRole(peeked),
-        changeClass: validationData ? 'signature' : classifyChange(peeked, bookkeeping),
+        role,
+        changeClass,
         bookkeeping,
         inObjectStream: entry.type === 'compressed',
       };
