@@ -69,7 +69,10 @@ this from letting a real change through:
 - an appearance stream rewritten without its annotation being rewritten, an object no annotation
   references, and structure elements or optional-content groups stay `content`.
 
-Not covered: the appearance of a Widget stays `content`, so a visible signature added to a P=2
+Not covered: on a **tagged** document, a writer that adds an annotation also rewrites the
+structure tree (an `Annot` structure element, an `OBJR`, the parent tree). Those stay `content`,
+so the assessment is still `violated`; whether Table 257 lets them ride along with the annotation
+is open (pdf-writer-mcp#106). The appearance of a Widget stays `content`, so a visible signature added to a P=2
 document is still reported as a violation (#99). A page dictionary whose `/Contents` or
 `/Resources` now point at other existing objects is still `housekeeping` (#100).
 
