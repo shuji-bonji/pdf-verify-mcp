@@ -41,6 +41,16 @@ PDF の**真正性・準拠性検証**に特化した MCP サーバ — 電子�
 `housekeeping` として違反に数えません。これを違反に数えると、正当な P=3 の注釈追加でも
 これらが必ず動くため、**すべての証明署名付き文書が違反になります**。
 
+書き直されたページ・ページツリーの節点・カタログは、前の版の同じオブジェクトと項目ごとに比べ、許された変更に伴う項目だけが変わっているときに限って `housekeeping` にします（#100）。
+
+| オブジェクト | 変わっても `housekeeping` のままの項目 | ほかの項目が変わったとき |
+|---|---|---|
+| ページ | `/Annots`・`/Tabs` | `content`（`/Contents`・`/Resources`・`/MediaBox`・`/CropBox`・`/Rotate` など） |
+| ページツリーの節点 | なし | `/Kids`・`/Count` だけなら `unknown`、ほかの項目（継承される `/Resources`・`/Rotate` など）は `content` |
+| カタログ | `/AcroForm`・`/DSS`・`/Extensions`・`/Metadata`・`/Version` と、前の版に無かった `/Perms` | `content`（`/Pages`・`/OpenAction`・`/OCProperties`、`/Perms` の削除など） |
+
+`content` と `unknown` のときは、`role` に変わった項目を書きます（例: `page object (changed: /Contents, /Resources)`）。増分が足した新しいページとページツリーの節点は `unknown` です。Table 257 は P=2 からページテンプレートの実体化を許しますが、ページの追加と見分けられないためです。前の版のオブジェクトを読めないときは `unknown` にし、`housekeeping` にはしません。暗号化した文書で、前の版のページがオブジェクトストリームの中にある場合もこれに当たります（リビジョン差分は復号しません）。値は書き方ではなく中身で比べます（`612` と `612.0`、項目の順序）。対象外: trailer の `/Root` を、その増分が書いていない別のカタログに向け直した場合（#103）と、間接参照の `/Resources` の辞書や `/Annots` の配列だけを書き直した場合（今も `unknown`）。
+
 カタログの `/DSS` から辿れるもの（DSS の辞書、その配列の証明書・OCSP の応答・CRL、`/VRI` の辞書、署名ごとの VRI 辞書とその `/Cert`・`/OCSP`・`/CRL`・`/TS`）は、オブジェクト自身の `/Type` にかかわらず `signature`（役割は `DSS / validation-related data`）に分類します。証明書のストリームは `/Length` しか持たず、VRI 辞書は `/Type /VRI` なので、それだけで分類すると `unknown` と `content` になり、P=2・P=3 の文書に DSS を足しただけで違反と報告していました（#42）。Table 257 は、DSS と文書タイムスタンプを足すだけの増分更新を変更と見なしません。
 
 Widget 以外の注釈の `/AP` から届くもの（外観ストリームと、その `/Resources`）は、同じ増分がその注釈を足したか書き直したときに `annotation` に分類します。役割は `annotation appearance` で始まります。外観ストリームは `/Type /XObject /Subtype /Form` なので、それだけで分類すると `content` になり、P=3 の文書に外観付きの注釈を足しただけで違反と報告していました（#96）。許されない変更を通さないために、次のとおりにしています。

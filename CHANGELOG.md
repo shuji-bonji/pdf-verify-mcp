@@ -2,6 +2,49 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- `verify_integrity`: a certified document (DocMDP `P=2` or `P=3`) whose page dictionary was
+  rewritten to point `/Contents` or `/Resources` at other existing objects is no longer reported as
+  `permitted` (#100). Objects of `/Type` `Page`, `Pages` and `Catalog` were classified as
+  `housekeeping` whatever the rewrite changed, because a permitted change does rewrite them (an
+  added annotation grows `/Annots`, a signature changes `/AcroForm`). The same miss covered a
+  page's `/MediaBox`, `/CropBox`, `/Rotate`, `/UserUnit` and `/Parent`, a page-tree node's
+  inherited entries and `/Kids`, and the catalog's `/Pages`, `/OpenAction`, `/OCProperties` and a
+  removed `/Perms`. Not caught earlier because no test rewrote one of these objects without also
+  adding something else.
+  - A rewritten page is now compared, entry by entry, with the same object in the previous
+    revision. Only `/Annots` and `/Tabs` changed → `housekeeping`; anything else → `content`, and
+    `role` names the entries (`page object (changed: /Contents, /Resources)`)
+    (SPEC-VERIFY-VERIFY-INTEGRITY-009).
+  - A rewritten page-tree node: nothing changed → `housekeeping`; only `/Kids` and `/Count` →
+    `unknown`; anything else → `content`. A page or node the update **added** is `unknown`. Table
+    257 permits instantiating page templates from `P=2`, which cannot be told apart from inserting,
+    deleting or reordering pages, so these read `indeterminate`, not `violated`
+    (SPEC-VERIFY-VERIFY-INTEGRITY-010).
+  - A catalog written by the update is compared with the catalog that was in force (also when the
+    trailer `/Root` moved to a new object). Only `/AcroForm`, `/DSS`, `/Extensions`, `/Metadata`,
+    `/Version`, and a `/Perms` that was not there before → `housekeeping`; anything else →
+    `content` (SPEC-VERIFY-VERIFY-INTEGRITY-011).
+  - When the previous revision of the object cannot be read, the class is `unknown`, never
+    `housekeeping`.
+  - Unchanged: adding an annotation to a `P=3` document (0.49.0) still reads `permitted`. Across 55
+    specimens (pyHanko certification and approval signatures, pdf-writer-mcp updates, cut files,
+    encrypted files) no `violationAssessment` differs from 0.49.0.
+  - **Regression, accepted**: in an encrypted document whose earlier page sits inside an object
+    stream, a rewritten page is now `unknown` instead of `housekeeping`, because the diff does not
+    decrypt and so cannot read the previous revision. If such a document is certified, adding an
+    annotation or a signature reads `indeterminate`.
+  - Still not detected: a trailer `/Root` pointed at another catalog that the update did not write
+    (#103); an indirect `/Resources` dictionary or `/Annots` array rewritten on its own (`unknown`,
+    as before); an annotation removed from `/Annots`; what changed inside `/AcroForm`.
+  - Writers other than pyHanko and pdf-writer-mcp were not measured. One that rewrites another
+    catalog entry while signing or filling in a form will now read `violated`.
+  - The clause text (ISO 32000-2 Table 257, the page and catalog entry tables) was not re-read for
+    this change.
+
 ## [0.49.0] - 2026-12-29
 
 ### Fixed

@@ -285,8 +285,10 @@ function classifyChange(peeked: PeekedObject | null, bookkeeping: boolean): DocM
   if (type === 'Annot') return subtype === 'Widget' ? 'form-fill' : 'annotation';
   if (type === 'Sig' || type === 'DocTimeStamp') return 'signature';
   // The page itself is dragged along by a lawful annotation or form-field
-  // change (its /Annots array gains an entry). Its *content* is a different
-  // object (the stream /Contents points at), which classifies as `content`.
+  // change (its /Annots array gains an entry). This is only the starting
+  // class: `diffRevisions` compares a rewritten page, page-tree node or catalog
+  // with its previous revision and keeps `housekeeping` only when nothing but
+  // such carried entries changed (SPEC-VERIFY-VERIFY-INTEGRITY-009..011).
   if (type === 'Page' || type === 'Pages' || type === 'Catalog') return 'housekeeping';
   if (type === 'Metadata') return 'housekeeping';
   if (
@@ -593,6 +595,127 @@ async function appearanceObjectNumbers(
 }
 
 /* ------------------------------------------------------------------ *
+ * what a rewritten page, page-tree node or catalog changed
+ * (SPEC-VERIFY-VERIFY-INTEGRITY-009 / 010 / 011)
+ * ------------------------------------------------------------------ */
+
+/**
+ * Entries a permitted change rewrites in a page object: the annotation list
+ * (an added annotation, a filled-in or signed field's widget) and the tab
+ * order of those annotations. Neither changes what the page content draws.
+ */
+const PAGE_CARRIED_KEYS: ReadonlySet<string> = new Set(['Annots', 'Tabs']);
+/**
+ * Entries of a page-tree node that say which pages exist. Instantiating a
+ * page template (which Table 257 permits from P=2) changes them, and so does
+ * inserting, deleting or reordering pages (which no P permits) — the node
+ * alone does not say which.
+ */
+const PAGE_TREE_MEMBERSHIP_KEYS: ReadonlySet<string> = new Set(['Kids', 'Count']);
+/**
+ * Entries a permitted change rewrites in the catalog: the form (filling in,
+ * signing), the DSS, the extensions and version a signature or DSS declares,
+ * and the XMP stream (classified on its own). /Perms is handled apart.
+ */
+const CATALOG_CARRIED_KEYS: ReadonlySet<string> = new Set([
+  'AcroForm',
+  'DSS',
+  'Extensions',
+  'Metadata',
+  'Version',
+]);
+
+/**
+ * A value in one fixed spelling, so that the same value written two ways
+ * compares equal: 612 and 612.0, a literal and a hexadecimal string with the
+ * same bytes, a dictionary in another key order, an absent and a null entry
+ * (§7.3.7). References are spelled by number and are not followed.
+ */
+function writtenForm(value: CosObject | undefined): string {
+  if (value === undefined) return 'null';
+  switch (value.kind) {
+    case 'null':
+      return 'null';
+    case 'boolean':
+      return String(value.value);
+    case 'integer':
+    case 'real':
+      return `n${value.value}`;
+    case 'name':
+      return `/${value.value}`;
+    case 'string':
+      return `<${Buffer.from(value.bytes).toString('hex')}>`;
+    case 'ref':
+      return `${value.objectNumber} ${value.generationNumber} R`;
+    case 'array':
+      return `[${value.items.map(writtenForm).join(' ')}]`;
+    case 'dict':
+    case 'stream': {
+      const dict = value.kind === 'dict' ? value : value.dict;
+      const entries = [...dict.entries]
+        .map(([key, entry]) => [key, writtenForm(entry)] as const)
+        .filter(([, written]) => written !== 'null')
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+      return `<<${entries.map(([key, written]) => `/${key} ${written}`).join(' ')}>>`;
+    }
+  }
+}
+
+/**
+ * Keys whose value differs between two dictionaries. An absent entry and a
+ * null one are the same (§7.3.7). References compare by object number: what
+ * the referenced object says is that object's own change.
+ */
+function changedKeys(before: CosDict, after: CosDict): string[] {
+  const keys = new Set([...before.entries.keys(), ...after.entries.keys()]);
+  return [...keys]
+    .filter((key) => writtenForm(before.entries.get(key)) !== writtenForm(after.entries.get(key)))
+    .sort();
+}
+
+interface Reclassified {
+  changeClass: DocMdpChangeClass;
+  role: string;
+}
+
+/**
+ * Classify a page, page-tree node or catalog by what its rewrite changed.
+ * `before` is the same object in the previous revision (for the catalog: the
+ * previous revision's catalog, whatever its number). `null` on either side
+ * means it could not be read, which is never a pass.
+ */
+function classifyTreeObject(
+  type: 'Page' | 'Pages' | 'Catalog',
+  role: string,
+  change: RevisionObjectChange['change'],
+  before: CosDict | null,
+  after: CosDict | null,
+): Reclassified {
+  if (type !== 'Catalog' && change === 'added') {
+    return {
+      changeClass: 'unknown',
+      role: `${role} (added: a page template instance or a new page)`,
+    };
+  }
+  if (!before || !after) {
+    return { changeClass: 'unknown', role: `${role} (previous revision not readable)` };
+  }
+  const changed = changedKeys(before, after);
+  const listed = changed.map((key) => `/${key}`).join(', ');
+  const carried =
+    type === 'Page' ? PAGE_CARRIED_KEYS : type === 'Catalog' ? CATALOG_CARRIED_KEYS : null;
+  // /Perms is written once, by the revision that certifies (§12.8.2.2). Adding
+  // it is that signature's own change; replacing or removing it is not.
+  const permsAdded = type === 'Catalog' && writtenForm(before.entries.get('Perms')) === 'null';
+  const outside = changed.filter((key) => !carried?.has(key) && !(key === 'Perms' && permsAdded));
+  if (outside.length === 0) return { changeClass: 'housekeeping', role };
+  if (type === 'Pages' && outside.every((key) => PAGE_TREE_MEMBERSHIP_KEYS.has(key))) {
+    return { changeClass: 'unknown', role: `${role} (changed: ${listed})` };
+  }
+  return { changeClass: 'content', role: `${role} (changed: ${listed})` };
+}
+
+/* ------------------------------------------------------------------ *
  * public entry point
  * ------------------------------------------------------------------ */
 
@@ -707,6 +830,10 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
       }
     }
 
+    // The document as the previous revision left it, for SPEC-...-009..011.
+    const previousView =
+      index > 0 && raw.length > 0 ? new RevisionView(bytes, walked.origin, new Map(seen)) : null;
+    const previousRoot = root;
     for (const [objectNumber, entry] of section.entries) seen.set(objectNumber, entry);
 
     // SPEC-VERIFY-VERIFY-INTEGRITY-003 (#42): what the DSS of *this* revision
@@ -760,6 +887,33 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
       };
     }
 
+    // SPEC-VERIFY-VERIFY-INTEGRITY-009..011 (#100): a page, a page-tree node
+    // and the catalog are housekeeping only when the rewrite changed nothing
+    // but the entries a permitted change carries along.
+    const treeObjects = new Map<number, Reclassified>();
+    if (view && previousView) {
+      const currentRootNumber = root?.kind === 'ref' ? root.objectNumber : null;
+      for (const { objectNumber, change, peeked, bookkeeping } of peekedCandidates) {
+        const type = peeked?.type;
+        if (bookkeeping || change === 'freed') continue;
+        if (type !== 'Page' && type !== 'Pages' && type !== 'Catalog') continue;
+        // The catalog in force is compared with the catalog that was in force.
+        const beforeNumber =
+          type === 'Catalog' && objectNumber === currentRootNumber && previousRoot?.kind === 'ref'
+            ? previousRoot.objectNumber
+            : objectNumber;
+        const before =
+          type !== 'Catalog' && change === 'added'
+            ? null
+            : dictOf(await previousView.load(beforeNumber));
+        const after = dictOf(await view.load(objectNumber));
+        treeObjects.set(
+          objectNumber,
+          classifyTreeObject(type, describeRole(peeked) ?? type, change, before, after),
+        );
+      }
+    }
+
     const typed = peekedCandidates.map((candidate) => {
       const { objectNumber, entry, change, peeked, bookkeeping, ownClass } = candidate;
       const validationData = !bookkeeping && change !== 'freed' && fromDss.has(objectNumber);
@@ -770,6 +924,9 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
       if (validationData) {
         role = DSS_ROLE;
         changeClass = 'signature';
+      } else if (treeObjects.has(objectNumber)) {
+        const reclassified = treeObjects.get(objectNumber);
+        if (reclassified) ({ role, changeClass } = reclassified);
       } else if (appearance && pageContent.complete) {
         role = role ? `${APPEARANCE_ROLE}: ${role}` : APPEARANCE_ROLE;
         changeClass = 'annotation';

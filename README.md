@@ -47,6 +47,25 @@ catalog, `/Info`, the XMP stream — are classified as `housekeeping` and are no
 violations. Counting them would make *every* certified document violate, since a lawful P=3
 annotation addition moves all four.
 
+A rewritten page, page-tree node or catalog is `housekeeping` only when the rewrite changed nothing
+but the entries such a change carries along. It is compared, entry by entry, with the same object
+in the previous revision (#100):
+
+| Object | Changed entries that stay `housekeeping` | Anything else |
+|---|---|---|
+| page | `/Annots`, `/Tabs` | `content` — e.g. `/Contents`, `/Resources`, `/MediaBox`, `/CropBox`, `/Rotate` |
+| page-tree node | none | `/Kids`, `/Count` only → `unknown`; other entries (inherited `/Resources`, `/Rotate`, …) → `content` |
+| catalog | `/AcroForm`, `/DSS`, `/Extensions`, `/Metadata`, `/Version`, and a `/Perms` that was not there before | `content` — e.g. `/Pages`, `/OpenAction`, `/OCProperties`, a removed `/Perms` |
+
+`role` then names what changed, e.g. `page object (changed: /Contents, /Resources)`. A page or
+page-tree node that the update added is `unknown`: Table 257 permits instantiating page templates
+from P=2, and that cannot be told apart from inserting a page. When the previous revision of the
+object cannot be read the class is `unknown`, never `housekeeping` — this includes an encrypted
+document whose earlier page sits inside an object stream, since the diff does not decrypt.
+Values are compared by content, not by spelling (`612` and `612.0`, key order). Not covered: a
+trailer `/Root` pointed at another catalog that the update did not write (#103), and an indirect
+`/Resources` dictionary or `/Annots` array rewritten on its own (still `unknown`).
+
 Everything the catalog's `/DSS` reaches — the DSS dictionary, the certificates, OCSP responses
 and CRLs in its arrays, the `/VRI` dictionary, each VRI dictionary and its `/Cert`, `/OCSP`, `/CRL`
 and `/TS` — is classified as `signature` with the role `DSS / validation-related data`, whatever

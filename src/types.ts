@@ -466,6 +466,12 @@ export type DocMdpAssessment = 'permitted' | 'violated' | 'indeterminate';
  *   dictionary, the XMP stream. Measured: a lawful P=3 annotation addition
  *   touches all four. Treating them as changes in their own right would make
  *   **every** certified document violate, which is not a usable reading
+ *   A rewritten page, page-tree node or catalog is `housekeeping` only when
+ *   nothing changed but the entries such a change carries (page: `/Annots`,
+ *   `/Tabs`; catalog: `/AcroForm`, `/DSS`, `/Extensions`, `/Metadata`,
+ *   `/Version`, an added `/Perms`). Otherwise it is `content`, or `unknown`
+ *   when the previous revision could not be read or only `/Kids` / `/Count`
+ *   changed (SPEC-VERIFY-VERIFY-INTEGRITY-009..011)
  * - `bookkeeping` — cross-reference and object streams; every save rewrites them
  * - `content` — the structure tree, fonts, XObjects, graphics state: changes no
  *   P value permits
