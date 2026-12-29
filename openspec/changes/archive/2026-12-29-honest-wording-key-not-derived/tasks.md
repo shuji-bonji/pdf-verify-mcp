@@ -2,7 +2,7 @@
 
 ## 1. 仕様
 
-- [x] 1.1 ADDED verify-signatures 011、evaluate-policy 008、verify-integrity 012、validate-conformance 020
+- [x] 1.1 ADDED verify-signatures 011、evaluate-policy 008、verify-integrity 020（提案時は 012。main に 012〜019 が先に入ったので振り直した）、validate-conformance 020
 - [x] 1.2 承認のコミット（`approved`・`pr`）
 
 ## 2. 実装

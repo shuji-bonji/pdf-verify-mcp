@@ -373,6 +373,11 @@ export function formatIntegrityReport(report: IntegrityReport): string {
         lines.push('- Original revision — nothing older to compare against');
         continue;
       }
+      for (const change of revision.trailerChanges ?? []) {
+        lines.push(
+          `- trailer /${change.key}: ${change.before ?? '(absent)'} → ${change.after ?? '(absent)'} — ${change.role}`,
+        );
+      }
       if (revision.changes.length === 0) {
         lines.push('- No object changes declared');
         continue;

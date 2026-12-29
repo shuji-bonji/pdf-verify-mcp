@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.52.1] - 2026-12-29
 
 ### Fixed
 
@@ -34,6 +34,80 @@ All notable changes to this project will be documented in this file.
   number — instead of the order veraPDF wrote them in (#98). `compliant`, `passedRules`,
   `failedRules` and the content of each entry are unchanged. The report of a differing order
   between two runs was not reproduced; the sort makes the order independent of it either way.
+
+## [0.52.0] - 2026-12-29
+
+### Fixed
+
+- `verify_integrity`: a visible signature added to a document certified with DocMDP `P=2` or
+  `P=3` is no longer reported as `violated` (#99). The appearance stream a Widget's `/AP` points
+  at (`/Type /XObject /Subtype /Form`) and its font descriptor were classified as `content`
+  whatever referenced them. 0.49.0 fixed this for non-Widget annotations and left Widgets out on
+  purpose: widening it as it stood would have accepted a replaced appearance on a field that was
+  already signed. Not caught earlier because the certified fixtures only ever gained invisible
+  signatures.
+  - What the `/AP` of a Widget reaches is now `form-fill` (role `form field appearance: ...`)
+    when the same update **signed** that field — a signature field with no `/V` before, whose
+    `/V` now points at a signature dictionary the update added
+    (SPEC-VERIFY-VERIFY-INTEGRITY-017) — or **filled it in** — a button, text or choice field
+    that already existed (-018). Only objects the update added count, and a Widget that already
+    existed must have changed nothing but `/AP`, `/AS`, `/V` and `/M`.
+  - Still `content`, so still `violated`: the appearance of a signature field that already had a
+    value, of a newly added non-signature field, of a new signature field whose `/V` points at
+    an older signature; an appearance stream written without its Widget or rewritten under the
+    same object number; an object another Widget the update wrote also reaches; an object page
+    content can draw (-019).
+  - Verified with pyHanko 0.38.2: a visible approval signature after a `P=2` certification, in a
+    new field and in a field that was empty at certification, both read `permitted`.
+  - Not fixed: pyHanko leaves an unreferenced empty appearance stream behind when
+    `append_signature_field` and the signing run on the same writer; that object is still
+    `content`. A newly added visible signature field is accepted whatever its `/Rect`. ISO
+    32000-2 §12.7 and §12.5.5 were not re-read; Table 257 does not mention appearance streams.
+
+## [0.51.0] - 2026-12-29
+
+### Fixed
+
+- `verify_integrity`: a certified document (DocMDP `P=2` or `P=3`) whose trailer `/Root` was
+  pointed at another catalog already in the file is no longer reported as `permitted` or as
+  `indeterminate` with an empty change list (#103). The revision diff listed only the objects an
+  update wrote, and a trailer is not an object: an update that wrote nothing and only changed
+  `/Root` showed no change at all (`indeterminate`), and the same update with one permitted-looking
+  object beside it (a dictionary with `/Producer` and `/ModDate`) read `permitted`, while a viewer
+  opened a different page tree. Reproduced with a pyHanko-certified `P=2` file: `pdftotext` went
+  from "Pay 100 yen" to "Pay 1,000,000 yen". Not caught earlier because 0.50.0 compared catalogs
+  only when the update rewrote one, and no test changed the trailer without writing the catalog.
+  - Both cases now read `violated`, with `assessmentReason` naming the entry:
+    `trailer /Root (document catalog replaced (changed: /Pages, ...))`
+    (SPEC-VERIFY-VERIFY-INTEGRITY-013, -015).
+
+### Added
+
+- `verify_integrity`: `revisions[].trailerChanges` lists the trailer entries `/Root`, `/Info` and
+  `/Encrypt` whose value differs from the previous revision's trailer, as
+  `{ key, before, after, role, changeClass }`. `null` for the first revision, an empty array when
+  nothing changed. `changes` and `changeCount` are unchanged
+  (SPEC-VERIFY-VERIFY-INTEGRITY-012).
+  - `/Root`: the previous catalog and the new one are compared entry by entry with the rule a
+    rewritten catalog gets (SPEC-VERIFY-VERIFY-INTEGRITY-011). `unknown` when either cannot be
+    read, or when the update's trailer has no `/Root` (-013).
+  - `/Info` is `housekeeping`; `/Encrypt` is `content` (-014).
+  - The markdown response writes one line per entry under the revision heading:
+    `- trailer /Root: 1 0 R → 7 0 R — document catalog replaced (changed: /Pages)` (-016).
+
+### Changed
+
+- `verify_integrity`: an update that writes no object and only changes the trailer's `/Info` now
+  reads `permitted` instead of `indeterminate`, in line with an update that rewrites the `/Info`
+  dictionary. An update whose trailer has no `/Root` reads `indeterminate`; it was read with the
+  previous `/Root` before. Neither shape occurs in the 2,914-file corpus.
+
+### Still not covered
+
+- `/ID` is not reported. A `P=1` document is still judged from the presence of a DSS or document
+  timestamp alone; neither object changes nor trailer entries are read there.
+- ISO 32000-2 Table 15 and §7.5.6 were not re-read for this change. §12.8.2.2 and Table 257 do
+  not mention the trailer; which change a trailer entry counts as is this server's reading.
 
 ## [0.50.0] - 2026-12-29
 

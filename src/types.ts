@@ -454,6 +454,9 @@ export type DocMdpAssessment = 'permitted' | 'violated' | 'indeterminate';
  * of the clause and is stated as such:
  *
  * - `form-fill` — form fields and their widgets. Table 257 P=2: "filling in forms"
+ *   Also what the `/AP` of a Widget reaches, when the same revision signed or
+ *   filled in that Widget and added the object
+ *   (SPEC-VERIFY-VERIFY-INTEGRITY-017 / 018 / 019)
  * - `signature` — signature dictionaries, document timestamps, DSS. P=2: "signing"
  *   (and the P=1 DSS/DTS exception in the same row)
  * - `annotation` — a non-Widget annotation. P=3: "annotation creation, deletion,
@@ -472,6 +475,9 @@ export type DocMdpAssessment = 'permitted' | 'violated' | 'indeterminate';
  *   `/Version`, an added `/Perms`). Otherwise it is `content`, or `unknown`
  *   when the previous revision could not be read or only `/Kids` / `/Count`
  *   changed (SPEC-VERIFY-VERIFY-INTEGRITY-009..011)
+ *   A trailer entry that changed (`RevisionTrailerChange`) takes a class too:
+ *   `/Root` by comparing the two catalogs with the same rule, `/Info`
+ *   `housekeeping`, `/Encrypt` `content` (SPEC-VERIFY-VERIFY-INTEGRITY-012..015)
  * - `bookkeeping` — cross-reference and object streams; every save rewrites them
  * - `content` — the structure tree, fonts, XObjects, graphics state: changes no
  *   P value permits
@@ -493,6 +499,23 @@ export type DocMdpChangeClass =
   | 'bookkeeping'
   | 'content'
   | 'unknown';
+
+/**
+ * One trailer entry a revision changed, relative to the previous revision's
+ * trailer (SPEC-VERIFY-VERIFY-INTEGRITY-012).
+ */
+export interface RevisionTrailerChange {
+  /** The trailer key, without the solidus */
+  key: 'Root' | 'Info' | 'Encrypt';
+  /** `N G R`, `direct object`, or `null` when the previous trailer had no such entry */
+  before: string | null;
+  /** `N G R`, `direct object`, or `null` when this revision's trailer has no such entry */
+  after: string | null;
+  /** Plain-language description, with the catalog entries that differ for `/Root` */
+  role: string;
+  /** What the DocMDP assessment reads, as for an object change */
+  changeClass: DocMdpChangeClass;
+}
 
 /** One object written by a revision, relative to every older revision */
 export interface RevisionObjectChange {
@@ -550,6 +573,13 @@ export interface RevisionSummary {
   changesTruncated: boolean;
   /** `null` for revision 1 — there is nothing older to diff against */
   changes: RevisionObjectChange[] | null;
+  /**
+   * Trailer entries (`/Root`, `/Info`, `/Encrypt`) whose value differs from the
+   * previous revision's trailer. A trailer is not an object, so a revision
+   * that only points `/Root` at another catalog writes nothing `changes` can
+   * list (SPEC-VERIFY-VERIFY-INTEGRITY-012). `null` for revision 1.
+   */
+  trailerChanges: RevisionTrailerChange[] | null;
   /**
    * Field names of the signatures whose signed range already ended when this
    * revision was appended. An observation about ordering, not a violation.

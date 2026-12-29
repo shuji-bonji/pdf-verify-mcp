@@ -260,7 +260,7 @@ describeQpdf('渡した password が合わないときは、そう書く（#97�
 });
 
 describeQpdf('鍵を導けない文書の verify_integrity は、署名が無いと書かない（#97）', () => {
-  it('SPEC-VERIFY-VERIFY-INTEGRITY-012 利用者パスワード付きの文書', async () => {
+  it('SPEC-VERIFY-VERIFY-INTEGRITY-020 利用者パスワード付きの文書', async () => {
     const { isError, body } = await call('verify_integrity', {
       filePath: files.locked,
       responseFormat: 'json',
@@ -273,7 +273,7 @@ describeQpdf('鍵を導けない文書の verify_integrity は、署名が無い
     expect(notes).toContain('verify_signatures');
   });
 
-  it('SPEC-VERIFY-VERIFY-INTEGRITY-012 暗号化されていない無署名の文書は今までどおり', async () => {
+  it('SPEC-VERIFY-VERIFY-INTEGRITY-020 暗号化されていない無署名の文書は今までどおり', async () => {
     const plain = join(dir, 'plain.pdf');
     execFileSync('qpdf', ['--empty', plain]);
     const { body } = await call('verify_integrity', { filePath: plain, responseFormat: 'json' });

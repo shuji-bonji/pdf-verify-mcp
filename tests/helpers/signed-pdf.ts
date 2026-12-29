@@ -722,7 +722,13 @@ export interface AppendedObject {
  */
 export function appendObjectRevision(
   pdf: Uint8Array,
-  options: { objects?: AppendedObject[]; freed?: number[]; root?: number } = {},
+  options: {
+    objects?: AppendedObject[];
+    freed?: number[];
+    root?: number;
+    /** trailer に足す項目（例: `{ Info: '9 0 R' }`）。`Root: null` で /Root を書かない */
+    trailer?: Record<string, string | null>;
+  } = {},
 ): Uint8Array {
   const text = Buffer.from(pdf).toString('latin1');
   const prevStartxrefIndex = text.lastIndexOf('startxref');
@@ -778,7 +784,17 @@ export function appendObjectRevision(
     10,
   );
   const size = Math.max(previousSize, (numbers[numbers.length - 1] ?? 0) + 1);
-  chunk += `${table}trailer\n<< /Size ${size} /Root ${root} 0 R /Prev ${prevStartxref} >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  const trailerEntries: Record<string, string | null> = {
+    Size: String(size),
+    Root: `${root} 0 R`,
+    ...options.trailer,
+    Prev: String(prevStartxref),
+  };
+  const trailer = Object.entries(trailerEntries)
+    .filter(([, value]) => value !== null)
+    .map(([key, value]) => `/${key} ${value}`)
+    .join(' ');
+  chunk += `${table}trailer\n<< ${trailer} >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
 
   const extra = Buffer.from(chunk, 'latin1');
   const result = new Uint8Array(pdf.length + extra.length);

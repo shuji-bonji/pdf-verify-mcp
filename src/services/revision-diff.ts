@@ -69,7 +69,12 @@ import {
   TokenReader,
   type XrefEntry,
 } from 'normativepdf';
-import type { DocMdpChangeClass, RevisionObjectChange, RevisionSummary } from '../types.js';
+import type {
+  DocMdpChangeClass,
+  RevisionObjectChange,
+  RevisionSummary,
+  RevisionTrailerChange,
+} from '../types.js';
 import { logger } from '../utils/logger.js';
 
 const CONTEXT = 'revision-diff';
@@ -595,6 +600,78 @@ async function appearanceObjectNumbers(
 }
 
 /* ------------------------------------------------------------------ *
+ * the appearance of a field being signed or filled in
+ * (SPEC-VERIFY-VERIFY-INTEGRITY-017 / 018 / 019)
+ * ------------------------------------------------------------------ */
+
+/** Role of what the /AP of a Widget being signed or filled in reaches */
+const FIELD_APPEARANCE_ROLE = 'form field appearance';
+const FIELD_APPEARANCE_ROLE_UNDETERMINED =
+  'form field appearance (use by page content not determined)';
+/**
+ * Entries that signing or filling in rewrites in a Widget that already
+ * existed: the appearance, its state, the value and the modification date.
+ * /Rect and /F are not here — the place and visibility of the field stay.
+ */
+const WIDGET_VALUE_KEYS: ReadonlySet<string> = new Set(['AP', 'AS', 'V', 'M']);
+/** Field types that are filled in (ISO 32000-2 §12.7.4): button, text, choice */
+const FILLED_FIELD_TYPES: ReadonlySet<string> = new Set(['Btn', 'Tx', 'Ch']);
+/** How far up /Parent an inheritable field entry is looked for */
+const FIELD_PARENT_LIMIT = 32;
+
+/** An inheritable field entry (/FT, /V), read from the Widget or its ancestors. */
+async function inheritedEntry(
+  view: RevisionView,
+  dict: CosDict,
+  key: string,
+): Promise<CosObject | undefined> {
+  let current: CosDict | null = dict;
+  for (let depth = 0; current && depth < FIELD_PARENT_LIMIT; depth += 1) {
+    const value = current.entries.get(key);
+    if (value !== undefined && value.kind !== 'null') return value;
+    const parent = current.entries.get('Parent');
+    current = parent?.kind === 'ref' ? dictOf(await view.load(parent.objectNumber)) : null;
+  }
+  return undefined;
+}
+
+/**
+ * Whether the Widget this revision wrote is a field being signed or filled in:
+ *
+ * - a signature field that had no value before and whose /V is now a
+ *   signature dictionary this same revision added (a new field, or an empty
+ *   one being signed);
+ * - a button, text or choice field that already existed.
+ *
+ * A Widget that already existed must have changed nothing but
+ * `WIDGET_VALUE_KEYS`. A signature field that already had a value, a new
+ * field of another type, and anything that could not be read are not.
+ */
+async function isSignedOrFilledWidget(
+  widget: { objectNumber: number; change: RevisionObjectChange['change'] },
+  view: RevisionView,
+  previousView: RevisionView,
+  addedSignatures: ReadonlySet<number>,
+): Promise<boolean> {
+  const after = dictOf(await view.load(widget.objectNumber));
+  if (!after) return false;
+  const before =
+    widget.change === 'modified' ? dictOf(await previousView.load(widget.objectNumber)) : null;
+  if (widget.change === 'modified') {
+    if (!before) return false;
+    if (changedKeys(before, after).some((key) => !WIDGET_VALUE_KEYS.has(key))) return false;
+  }
+  const fieldType = await inheritedEntry(view, after, 'FT');
+  if (fieldType?.kind !== 'name') return false;
+  if (fieldType.value === 'Sig') {
+    if (before && (await inheritedEntry(previousView, before, 'V')) !== undefined) return false;
+    const value = await inheritedEntry(view, after, 'V');
+    return value?.kind === 'ref' && addedSignatures.has(value.objectNumber);
+  }
+  return before !== null && FILLED_FIELD_TYPES.has(fieldType.value);
+}
+
+/* ------------------------------------------------------------------ *
  * what a rewritten page, page-tree node or catalog changed
  * (SPEC-VERIFY-VERIFY-INTEGRITY-009 / 010 / 011)
  * ------------------------------------------------------------------ */
@@ -716,6 +793,78 @@ function classifyTreeObject(
 }
 
 /* ------------------------------------------------------------------ *
+ * what a revision's trailer changed (SPEC-VERIFY-VERIFY-INTEGRITY-012 / 013)
+ * ------------------------------------------------------------------ */
+
+/** Trailer entries compared between a revision and the one before it. */
+const TRAILER_KEYS = ['Root', 'Info', 'Encrypt'] as const;
+
+/** How a trailer value is shown: by reference, or as a direct object. */
+function trailerValueLabel(value: CosObject | undefined): string | null {
+  if (value === undefined || value.kind === 'null') return null;
+  return value.kind === 'ref'
+    ? `${value.objectNumber} ${value.generationNumber} R`
+    : 'direct object';
+}
+
+/**
+ * Entries of this revision's trailer that differ from the previous revision's.
+ * A trailer is not an object, so none of this shows in the object changes.
+ *
+ * - `/Root` — the two catalogs are compared entry by entry, with the rule a
+ *   rewritten catalog gets (SPEC-...-011). A trailer without `/Root` is
+ *   `unknown`: which catalog a reader then uses is not defined here.
+ * - `/Info` — `housekeeping`, as a rewritten /Info dictionary is.
+ * - `/Encrypt` — `content`: it changes how every string and stream is read.
+ */
+async function trailerChangesOf(
+  previousTrailer: CosDict,
+  trailer: CosDict,
+  previousView: RevisionView,
+  view: RevisionView,
+): Promise<RevisionTrailerChange[]> {
+  const out: RevisionTrailerChange[] = [];
+  for (const key of TRAILER_KEYS) {
+    const before = previousTrailer.entries.get(key);
+    const after = trailer.entries.get(key);
+    if (writtenForm(before) === writtenForm(after)) continue;
+    const labels = { before: trailerValueLabel(before), after: trailerValueLabel(after) };
+    if (key === 'Root') {
+      if (labels.after === null) {
+        out.push({
+          key,
+          ...labels,
+          role: 'document catalog (no /Root in the trailer of this revision)',
+          changeClass: 'unknown',
+        });
+        continue;
+      }
+      const beforeDict =
+        before?.kind === 'ref' ? dictOf(await previousView.load(before.objectNumber)) : null;
+      const afterDict = after?.kind === 'ref' ? dictOf(await view.load(after.objectNumber)) : null;
+      const { role, changeClass } = classifyTreeObject(
+        'Catalog',
+        'document catalog replaced',
+        'modified',
+        beforeDict,
+        afterDict,
+      );
+      out.push({ key, ...labels, role, changeClass });
+    } else if (key === 'Info') {
+      out.push({
+        key,
+        ...labels,
+        role: 'document information dictionary',
+        changeClass: 'housekeeping',
+      });
+    } else {
+      out.push({ key, ...labels, role: 'encryption dictionary', changeClass: 'content' });
+    }
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ *
  * public entry point
  * ------------------------------------------------------------------ */
 
@@ -765,6 +914,8 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
 
   // The catalog in force: this section's trailer /Root, or the last one seen.
   let root: CosObject | undefined;
+  // The trailer of the revision before this one (SPEC-VERIFY-VERIFY-INTEGRITY-012).
+  let previousTrailer: CosDict | null = null;
 
   // The document as it stands after the newest revision, and what its pages
   // draw. Built on first use (SPEC-VERIFY-VERIFY-INTEGRITY-006).
@@ -831,10 +982,25 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
     }
 
     // The document as the previous revision left it, for SPEC-...-009..011.
+    const previousEntries = index > 0 ? new Map(seen) : null;
     const previousView =
-      index > 0 && raw.length > 0 ? new RevisionView(bytes, walked.origin, new Map(seen)) : null;
+      previousEntries && raw.length > 0
+        ? new RevisionView(bytes, walked.origin, previousEntries)
+        : null;
     const previousRoot = root;
     for (const [objectNumber, entry] of section.entries) seen.set(objectNumber, entry);
+
+    // SPEC-VERIFY-VERIFY-INTEGRITY-012 / 013 (#103): what the trailer itself changed.
+    const trailerChanges =
+      previousEntries && previousTrailer
+        ? await trailerChangesOf(
+            previousTrailer,
+            section.trailer,
+            previousView ?? new RevisionView(bytes, walked.origin, previousEntries),
+            new RevisionView(bytes, walked.origin, new Map(seen)),
+          )
+        : null;
+    previousTrailer = section.trailer;
 
     // SPEC-VERIFY-VERIFY-INTEGRITY-003 (#42): what the DSS of *this* revision
     // reaches is validation data, whatever its own /Type or keys say. Read
@@ -877,8 +1043,45 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
       fromAppearance.has(c.objectNumber) &&
       (c.ownClass === 'content' || c.ownClass === 'unknown') &&
       !NEVER_APPEARANCE_TYPES.has(c.peeked?.type ?? '');
+    // SPEC-VERIFY-VERIFY-INTEGRITY-017..019 (#99): what this revision added
+    // below the /AP of a Widget it signed or filled in is part of that form
+    // change. What the /AP of any other Widget it wrote reaches is not.
+    const changedWidgets = peekedCandidates.filter(
+      (c) => c.change !== 'freed' && !c.bookkeeping && c.peeked?.subtype === 'Widget',
+    );
+    const addedSignatures = new Set(
+      peekedCandidates
+        .filter((c) => c.change === 'added' && c.ownClass === 'signature')
+        .map((c) => c.objectNumber),
+    );
+    const eligibleWidgets: number[] = [];
+    const otherWidgets: number[] = [];
+    if (view && previousView) {
+      for (const widget of changedWidgets) {
+        const eligible = await isSignedOrFilledWidget(widget, view, previousView, addedSignatures);
+        (eligible ? eligibleWidgets : otherWidgets).push(widget.objectNumber);
+      }
+    }
+    const fromFieldAppearance =
+      view && eligibleWidgets.length > 0
+        ? await appearanceObjectNumbers(view, eligibleWidgets)
+        : new Set<number>();
+    const fromOtherWidgets =
+      view && fromFieldAppearance.size > 0 && otherWidgets.length > 0
+        ? await appearanceObjectNumbers(view, otherWidgets)
+        : new Set<number>();
+    const isFieldAppearancePart = (c: (typeof peekedCandidates)[number]): boolean =>
+      c.change === 'added' &&
+      fromFieldAppearance.has(c.objectNumber) &&
+      !fromOtherWidgets.has(c.objectNumber) &&
+      !fromAppearance.has(c.objectNumber) &&
+      (c.ownClass === 'content' || c.ownClass === 'unknown') &&
+      !NEVER_APPEARANCE_TYPES.has(c.peeked?.type ?? '');
     let pageContent: Reach = { found: new Set<number>(), complete: true };
-    if (view && peekedCandidates.some(isAppearancePart)) {
+    if (
+      view &&
+      (peekedCandidates.some(isAppearancePart) || peekedCandidates.some(isFieldAppearancePart))
+    ) {
       const here = await pageContentObjectNumbers(view, root);
       const newest = await pageContentOfNewest();
       pageContent = {
@@ -919,6 +1122,8 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
       const validationData = !bookkeeping && change !== 'freed' && fromDss.has(objectNumber);
       const appearance =
         !validationData && isAppearancePart(candidate) && !pageContent.found.has(objectNumber);
+      const fieldAppearance =
+        !validationData && isFieldAppearancePart(candidate) && !pageContent.found.has(objectNumber);
       let role = describeRole(peeked);
       let changeClass = ownClass;
       if (validationData) {
@@ -932,6 +1137,12 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
         changeClass = 'annotation';
       } else if (appearance) {
         role = APPEARANCE_ROLE_UNDETERMINED;
+        changeClass = 'unknown';
+      } else if (fieldAppearance && pageContent.complete) {
+        role = role ? `${FIELD_APPEARANCE_ROLE}: ${role}` : FIELD_APPEARANCE_ROLE;
+        changeClass = 'form-fill';
+      } else if (fieldAppearance) {
+        role = FIELD_APPEARANCE_ROLE_UNDETERMINED;
         changeClass = 'unknown';
       }
       const item: RevisionObjectChange = {
@@ -969,6 +1180,7 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
       changeCount: index === 0 ? 0 : raw.length,
       changesTruncated: listed.length < raw.length,
       changes: index === 0 ? null : listed,
+      trailerChanges,
       // The cross-reference section of a revision sits at its end, so a
       // section starting past a signed range means the revision was appended
       // after that signature was made.

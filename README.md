@@ -62,9 +62,24 @@ page-tree node that the update added is `unknown`: Table 257 permits instantiati
 from P=2, and that cannot be told apart from inserting a page. When the previous revision of the
 object cannot be read the class is `unknown`, never `housekeeping` — this includes an encrypted
 document whose earlier page sits inside an object stream, since the diff does not decrypt.
-Values are compared by content, not by spelling (`612` and `612.0`, key order). Not covered: a
-trailer `/Root` pointed at another catalog that the update did not write (#103), and an indirect
-`/Resources` dictionary or `/Annots` array rewritten on its own (still `unknown`).
+Values are compared by content, not by spelling (`612` and `612.0`, key order). Not covered: an
+indirect `/Resources` dictionary or `/Annots` array rewritten on its own (still `unknown`).
+
+A trailer is not an object, so an update that only points the trailer's `/Root` at another
+catalog writes nothing the object list can show. Each revision therefore also reports
+`trailerChanges`: the trailer entries `/Root`, `/Info` and `/Encrypt` whose value differs from the
+previous revision's trailer, as `{ key, before, after, role, changeClass }` (`before` / `after`
+are `"7 0 R"`, `"direct object"`, or `null` when the entry is absent). The DocMDP assessment reads
+them like object changes (#103):
+
+| Trailer entry | `changeClass` |
+|---|---|
+| `/Root` | the previous catalog and the new one are compared with the catalog rule above: `housekeeping`, or `content` with the differing entries in `role`; `unknown` when either cannot be read or the update's trailer has no `/Root` |
+| `/Info` | `housekeeping` |
+| `/Encrypt` | `content` |
+
+`changes` and `changeCount` do not include trailer entries. `/ID` is not reported: its second
+element changes on every update.
 
 Everything the catalog's `/DSS` reaches — the DSS dictionary, the certificates, OCSP responses
 and CRLs in its arrays, the `/VRI` dictionary, each VRI dictionary and its `/Cert`, `/OCSP`, `/CRL`
@@ -91,9 +106,31 @@ this from letting a real change through:
 Not covered: on a **tagged** document, a writer that adds an annotation also rewrites the
 structure tree (an `Annot` structure element, an `OBJR`, the parent tree). Those stay `content`,
 so the assessment is still `violated`; whether Table 257 lets them ride along with the annotation
-is open (pdf-writer-mcp#106). The appearance of a Widget stays `content`, so a visible signature added to a P=2
-document is still reported as a violation (#99). A page dictionary whose `/Contents` or
-`/Resources` now point at other existing objects is still `housekeeping` (#100).
+is open (pdf-writer-mcp#106).
+
+What the `/AP` of a Widget reaches is classified as `form-fill` — role `form field appearance` —
+only for a Widget the same update **signed or filled in**, and only for objects that update
+**added** (#99). Classified on its own the appearance stream read as `content`, so a visible
+signature added to a P=2 document was reported as a violation.
+
+| Widget the update wrote | Counts when |
+|---|---|
+| signature field (`/FT /Sig`), new or previously empty | the field had no `/V` before, and `/V` now points at a signature dictionary this update added |
+| button, text or choice field (`/FT` `Btn`, `Tx`, `Ch`) | the Widget already existed |
+
+A Widget that already existed must have changed nothing but `/AP`, `/AS`, `/V` and `/M` — its
+`/Rect` and its annotation flags (`/F`) stay. Everything else keeps its own class, so it is not
+`permitted` at P=2 or P=3: the appearance of a signature field that already had a value, of a
+newly added field that is not a signature field, of a new signature field whose `/V` points at a
+signature that was already there; an appearance stream written without its Widget, or rewritten
+under the same object number; an object the `/AP` of another Widget the update wrote also
+reaches; and an object page content can draw (as for annotations above). Whether the signature
+dictionary is cryptographically valid is `verify_signatures`' answer, not this one.
+
+Not covered: a writer that leaves an unreferenced appearance stream behind (pyHanko, when
+`append_signature_field` and the signing run on the same writer) still reads `violated`, and a
+newly added visible signature field is accepted whatever its `/Rect` — Table 257 permits signing
+and does not distinguish visible from invisible signatures.
 
 ### `violationAssessment` is three-valued
 
