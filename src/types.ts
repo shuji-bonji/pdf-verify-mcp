@@ -641,6 +641,8 @@ export interface ParsedPdf {
   isEncrypted: boolean;
   /** true when encryption was successfully reversed (v0.5) */
   decrypted: boolean;
+  /** 呼び出しが空でない `password` を渡したか（SPEC-VERIFY-VERIFY-SIGNATURES-011。鍵を導けないときの文を分ける） */
+  passwordSupplied?: boolean;
   signatures: SignatureField[];
   /**
    * 相互参照表を作り直したときに、参照されているのに表に無いオブジェクトの番号

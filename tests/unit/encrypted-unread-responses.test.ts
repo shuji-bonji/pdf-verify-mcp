@@ -20,7 +20,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { VERAPDF_ENV } from '../../src/constants.js';
 import { buildServer } from '../../src/server.js';
-import { resetVeraPdfCache } from '../../src/services/verapdf.js';
+import { parseVeraPdfReport, resetVeraPdfCache } from '../../src/services/verapdf.js';
 import { createSignedPdf, createTestIdentity } from '../helpers/signed-pdf.js';
 
 function qpdfAvailable(): boolean {
@@ -200,5 +200,131 @@ describeQpdf('鍵を導けない文書の evaluate_policy は読めなかった�
     });
     expect(isError).toBe(false);
     expect(text).not.toMatch(/DSS: no/);
+  });
+});
+
+describeQpdf('渡した password が合わないときは、そう書く（#97）', () => {
+  it('SPEC-VERIFY-VERIFY-SIGNATURES-011 誤った password を渡す', async () => {
+    const { isError, body } = await call('verify_signatures', {
+      filePath: files.locked,
+      password: 'wrong',
+      responseFormat: 'json',
+    });
+    expect(isError).toBe(false);
+    expect(body.signatures).toBeNull();
+    expect(body.note).toContain('does not match');
+    expect(body.note).not.toContain('Supply the password');
+  });
+
+  it('SPEC-VERIFY-VERIFY-SIGNATURES-011 password を渡さないときは今までどおり', async () => {
+    const { body } = await call('verify_signatures', {
+      filePath: files.locked,
+      responseFormat: 'json',
+    });
+    expect(body.signatures).toBeNull();
+    expect(body.note).toContain('Supply the password');
+  });
+
+  it('SPEC-VERIFY-EVALUATE-POLICY-008 誤った password を渡す', async () => {
+    const { isError, body } = await call('evaluate_policy', {
+      filePath: files.locked,
+      profile: 'general',
+      password: 'wrong',
+      responseFormat: 'json',
+    });
+    expect(isError).toBe(false);
+    expect(body.verdict).toBe('human_review_required');
+    const fired = (body.firedRules as { ruleId: string; reason: string }[]).find(
+      (r) => r.ruleId === 'POL-REVIEW-SIGNATURES-NOT-READ',
+    );
+    expect(fired).toBeDefined();
+    const note = (body.facts as Body).note as string;
+    for (const text of [fired?.reason ?? '', note]) {
+      expect(text).toContain('does not match');
+      expect(text).not.toContain('without a password');
+      expect(text).not.toContain('Supply the password');
+    }
+  });
+
+  it('SPEC-VERIFY-EVALUATE-POLICY-008 password を渡さないときは今までどおり', async () => {
+    const { body } = await call('evaluate_policy', {
+      filePath: files.locked,
+      profile: 'general',
+      responseFormat: 'json',
+    });
+    const fired = (body.firedRules as { ruleId: string; reason: string }[]).find(
+      (r) => r.ruleId === 'POL-REVIEW-SIGNATURES-NOT-READ',
+    );
+    expect(fired?.reason).toContain('without a password');
+  });
+});
+
+describeQpdf('鍵を導けない文書の verify_integrity は、署名が無いと書かない（#97）', () => {
+  it('SPEC-VERIFY-VERIFY-INTEGRITY-012 利用者パスワード付きの文書', async () => {
+    const { isError, body } = await call('verify_integrity', {
+      filePath: files.locked,
+      responseFormat: 'json',
+    });
+    expect(isError).toBe(false);
+    expect(body.signatureCount).toBeNull();
+    const notes = (body.notes as string[]).join('\n');
+    expect(notes).not.toContain('contains no signatures');
+    expect(notes).toContain('not a document without signatures');
+    expect(notes).toContain('verify_signatures');
+  });
+
+  it('SPEC-VERIFY-VERIFY-INTEGRITY-012 暗号化されていない無署名の文書は今までどおり', async () => {
+    const plain = join(dir, 'plain.pdf');
+    execFileSync('qpdf', ['--empty', plain]);
+    const { body } = await call('verify_integrity', { filePath: plain, responseFormat: 'json' });
+    expect((body.notes as string[]).join('\n')).toContain('Document contains no signatures');
+  });
+});
+
+describe('veraPDF の violations は、条項とテストの番号の順に並べる（#98）', () => {
+  const rule = (clause: string, testNumber: number) => ({
+    ruleStatus: 'FAILED',
+    specification: 'ISO 19005-2:2011',
+    clause,
+    testNumber,
+    description: `${clause}-${testNumber}`,
+    failedChecks: 1,
+  });
+  const reportOf = (rules: unknown[]) =>
+    JSON.stringify({
+      report: {
+        jobs: [
+          {
+            validationResult: [
+              {
+                compliant: false,
+                profileName: 'PDF/A-2B',
+                details: { passedRules: 0, failedRules: rules.length, ruleSummaries: rules },
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+  it('SPEC-VERIFY-VALIDATE-CONFORMANCE-020 出力の順が違っても同じ順で返す', () => {
+    const rules = [rule('6.2.11.4.1', 1), rule('6.1.2', 1), rule('6.6.2.1', 3), rule('6.1.2', 2)];
+    const a = parseVeraPdfReport(reportOf(rules), '2b').violations.map((v) => v.ruleId);
+    const b = parseVeraPdfReport(reportOf([...rules].reverse()), '2b').violations.map(
+      (v) => v.ruleId,
+    );
+    expect(a).toEqual(b);
+    expect(a).toHaveLength(4);
+  });
+
+  it('SPEC-VERIFY-VALIDATE-CONFORMANCE-020 条項の番号は数として比べる', () => {
+    const r = parseVeraPdfReport(reportOf([rule('6.10', 1), rule('6.2', 2), rule('6.2', 1)]), '2b');
+    expect(r.violations.map((v) => `${v.clause}-${v.ruleId.split('-').pop()}`)).toEqual([
+      '6.2-1',
+      '6.2-2',
+      '6.10-1',
+    ]);
+    expect(r.compliant).toBe(false);
+    expect(r.failedRules).toBe(3);
   });
 });

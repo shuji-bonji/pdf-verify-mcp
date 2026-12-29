@@ -773,6 +773,13 @@ async function analyze(parsed: ParsedPdf): Promise<Omit<IntegrityReport, 'scope'
         '(scope.missingObjects), so the signatures could not be looked for to the end. The ' +
         'signature counts are null: this is not a document without signatures.',
     );
+  } else if (keyNotDerived(parsed)) {
+    // SPEC-VERIFY-VERIFY-INTEGRITY-012 (#97): nothing was looked for; "no signatures" would be a finding.
+    notes.push(
+      'The document is encrypted and the key could not be derived (ISO 32000-2 §7.6.4.3), so the ' +
+        'signature fields could not be looked for. The signature counts are null: this is not a ' +
+        'document without signatures. verify_signatures takes a password parameter and can read them.',
+    );
   } else if (parsed.signatures.length === 0) {
     notes.push('Document contains no signatures; integrity analysis is structural only.');
   }

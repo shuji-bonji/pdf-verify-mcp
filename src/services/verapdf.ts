@@ -356,6 +356,38 @@ export async function runVeraPdf(
  * Turn veraPDF's JSON report into a `VeraPdfReport`. Separate from running the binary so
  * the parsing can be tested against saved reports in CI, where veraPDF is not installed.
  */
+/** `6.2` before `6.10`: dot-separated parts compare as numbers; a non-numeric part compares as text. */
+function compareClauses(a: string, b: string): number {
+  const pa = a.split('.');
+  const pb = b.split('.');
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i];
+    const y = pb[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const nx = /^\d+$/.test(x) ? Number(x) : null;
+    const ny = /^\d+$/.test(y) ? Number(y) : null;
+    if (nx !== null && ny !== null) {
+      if (nx !== ny) return nx - ny;
+    } else if (x !== y) {
+      return x < y ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
+function compareRuleSummaries(
+  a: { specification?: string; clause?: string; testNumber?: number },
+  b: { specification?: string; clause?: string; testNumber?: number },
+): number {
+  const sa = a.specification ?? '';
+  const sb = b.specification ?? '';
+  if (sa !== sb) return sa < sb ? -1 : 1;
+  const byClause = compareClauses(a.clause ?? '', b.clause ?? '');
+  if (byClause !== 0) return byClause;
+  return (a.testNumber ?? 0) - (b.testNumber ?? 0);
+}
+
 export function parseVeraPdfReport(stdout: string, flavour?: string): VeraPdfReport {
   let json: VeraPdfJson;
   try {
@@ -375,7 +407,9 @@ export function parseVeraPdfReport(stdout: string, flavour?: string): VeraPdfRep
     );
   }
 
-  const summaries = validation.details?.ruleSummaries ?? [];
+  // SPEC-VERIFY-VALIDATE-CONFORMANCE-020 (#98): the same set of rules comes back in the same
+  // order whatever order veraPDF wrote them in — specification, clause (numerically), test number.
+  const summaries = [...(validation.details?.ruleSummaries ?? [])].sort(compareRuleSummaries);
   const violations: VeraPdfViolation[] = summaries
     .filter((s) => s.ruleStatus !== 'PASSED')
     .map((s) => {

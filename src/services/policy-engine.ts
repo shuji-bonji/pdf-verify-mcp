@@ -134,6 +134,8 @@ export interface PolicyFacts {
    * found (SPEC-VERIFY-EVALUATE-POLICY-005). Absent = the key could not be derived.
    */
   signaturesNotReadCause?: 'key-not-derived' | 'missing-objects' | 'objects-after-eof';
+  /** A password was passed and the key still could not be derived (SPEC-VERIFY-EVALUATE-POLICY-008). */
+  passwordDidNotMatch?: boolean;
   /**
    * Object definitions found after the last `%%EOF` (`scope.afterEof.objects`,
    * SPEC-VERIFY-EVALUATE-POLICY-006). 1 or more: an incremental update was probably cut
@@ -269,6 +271,9 @@ const RULES: RuleDef[] = [
       // actually stopped the search; a truncated file is not an encrypted one.
       if (f.signaturesNotReadCause === 'missing-objects') {
         return 'Signatures could not be looked for to the end: the cross-reference table was rebuilt and objects the file refers to are missing from it (scope.missingObjects), and no signature dictionary was found. The file may have been cut short or damaged — whether it is signed is unknown; obtain the complete file';
+      }
+      if (f.passwordDidNotMatch === true) {
+        return 'Signatures could not be looked for: the document is encrypted and the password that was passed does not match it, so the key could not be derived (ISO 32000-2 §7.6.4.3). Whether it is signed, and whether a signature holds, is unknown — check the password and call again';
       }
       return 'Signatures could not be looked for: the document is encrypted and the key could not be derived without a password (ISO 32000-2 §7.6.4.3). Whether it is signed, and whether a signature holds, is unknown — supply the password';
     },

@@ -239,6 +239,23 @@ export const SIGNATURES_NOT_READ_NOTE =
   'document without signatures. Supply the password parameter to read them.';
 
 /**
+ * Why signatures are `null` when a password WAS supplied and the key still could not be
+ * derived (SPEC-VERIFY-VERIFY-SIGNATURES-011, #97). Asking for "the password parameter"
+ * here would tell a caller who passed one that they did not.
+ */
+export const SIGNATURES_NOT_READ_WRONG_PASSWORD_NOTE =
+  'The document is encrypted and the password that was passed does not match it: the key could ' +
+  'not be derived from it (ISO 32000-2 §7.6.4.3), so the signature fields could not be looked ' +
+  'for. This is not a document without signatures. Check the password and call again.';
+
+/** 鍵を導けず、かつ呼び出しが `password` を渡していたか（#97）。 */
+export function passwordDidNotMatch(
+  parsed: Pick<ParsedPdf, 'isEncrypted' | 'scope' | 'passwordSupplied'>,
+): boolean {
+  return keyNotDerived(parsed) && parsed.passwordSupplied === true;
+}
+
+/**
  * 相互参照表を作り直した文書で、参照先が表に無く、署名の辞書が 1 つも見つからなかったか
  * （SPEC-VERIFY-COMMON-OUTPUT-005、pdf-agent-stack#79）。このときの「署名が 0 件」は
  * 「探しきれなかった」であって、「署名の無い文書」ではない。
@@ -307,8 +324,12 @@ export function signaturesAfterEofPartialNote(
 
 /** 署名を探せなかった理由。探せたときは null（verify_signatures・evaluate_policy・detect_pades_level）。 */
 export function signaturesNotReadNote(
-  parsed: Pick<ParsedPdf, 'isEncrypted' | 'scope' | 'missingObjects' | 'signatures'>,
+  parsed: Pick<
+    ParsedPdf,
+    'isEncrypted' | 'scope' | 'missingObjects' | 'signatures' | 'passwordSupplied'
+  >,
 ): string | null {
+  if (passwordDidNotMatch(parsed)) return SIGNATURES_NOT_READ_WRONG_PASSWORD_NOTE;
   if (keyNotDerived(parsed)) return SIGNATURES_NOT_READ_NOTE;
   if (signaturesUnreachable(parsed)) return SIGNATURES_UNREACHABLE_NOTE;
   if (signaturesCutOff(parsed)) return SIGNATURES_AFTER_EOF_NOTE;
@@ -462,6 +483,7 @@ export async function parsePdfInput(
     fileSize: input.length,
     isEncrypted,
     decrypted: scope.authenticated && isEncrypted,
+    passwordSupplied: options.password !== undefined && options.password !== '',
     signatures,
     missingObjects: await findMissingObjects(doc, scope),
     revisionCount: countPattern(input, 'startxref'),

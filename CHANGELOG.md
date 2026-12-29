@@ -13,8 +13,27 @@ All notable changes to this project will be documented in this file.
 - `verify_signatures` / `evaluate_policy`: the text written when the key of an encrypted document
   cannot be derived cited "ISO 32000-2 §7.6.4.3.2" whatever the revision. §7.6.4.3.2 is the
   algorithm for revision 4 and earlier; revision 6 uses §7.6.4.3.3. The revision is not read at
-  that point, so the text now cites §7.6.4.3. What is still not done: a wrong `password` gets the
-  same sentence as no password (#97, proposed separately).
+  that point, so the text now cites §7.6.4.3.
+- `verify_signatures` / `evaluate_policy`: a call that passed a wrong `password` was told "Supply
+  the password parameter" and "the key could not be derived without a password" (#97). When a
+  password was passed and the key still cannot be derived, `note`, `facts.note` and the reason of
+  `POL-REVIEW-SIGNATURES-NOT-READ` now say that the password does not match. The response is still
+  a success with `signatures: null`, the verdict is still `human_review_required`, and the same
+  rules fire. What it still cannot tell: whether the password is wrong or the document uses an
+  encryption this server does not handle.
+- `verify_integrity`: a document whose key cannot be derived got the note "Document contains no
+  signatures; integrity analysis is structural only." next to `signatureCount: null` (#97). The
+  note now says that the signature fields could not be looked for, that this is not a document
+  without signatures, and that `verify_signatures` takes a `password`. `verify_integrity` itself
+  still takes no password. An unencrypted unsigned document gets the same note as before.
+
+### Changed
+
+- `validate_conformance` (engine `verapdf`): `violations` are returned in a fixed order —
+  specification, clause (dot-separated parts compared as numbers, so `6.2` precedes `6.10`), test
+  number — instead of the order veraPDF wrote them in (#98). `compliant`, `passedRules`,
+  `failedRules` and the content of each entry are unchanged. The report of a differing order
+  between two runs was not reproduced; the sort makes the order independent of it either way.
 
 ## [0.50.0] - 2026-12-29
 

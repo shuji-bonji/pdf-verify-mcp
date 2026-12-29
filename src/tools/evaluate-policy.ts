@@ -19,6 +19,7 @@ import {
   loadPdfDocument,
   objectsAfterEof,
   parsePdf,
+  passwordDidNotMatch,
   readingScopeOf,
   signaturesAfterEofPartialNote,
   signaturesCutOff,
@@ -190,6 +191,8 @@ Examples:
               : signaturesCutOff(parsed)
                 ? { signaturesNotReadCause: 'objects-after-eof' as const }
                 : {}),
+            // SPEC-VERIFY-EVALUATE-POLICY-008 (#97)
+            ...(passwordDidNotMatch(parsed) ? { passwordDidNotMatch: true } : {}),
             // SPEC-VERIFY-EVALUATE-POLICY-006 (pdf-reader-mcp#151)
             objectsAfterEof: objectsAfterEof(parsed),
           },
