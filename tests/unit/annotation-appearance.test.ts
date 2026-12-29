@@ -191,6 +191,29 @@ describe('注釈の外観から届くオブジェクトの分類（#96）', () =
     expect(classOf(changes, 11)).toBe('content');
   });
 
+  it('SPEC-VERIFY-VERIFY-INTEGRITY-008 注釈と一緒に足した構造木のオブジェクトは content のまま', async () => {
+    // タグ付きの文書に注釈を足す書き手は、Annot の構造要素と OBJR も足す（pdf-writer-mcp#106）。
+    // 外観ストリームは annotation になるが、構造木は今までどおり content で、評価は violated。
+    const certified = await createSignedPdf(identity, { docMdpPermission: 3 });
+    const report = await analyze(
+      appendObjectRevision(certified, {
+        objects: [
+          page(),
+          annotation('Text', ' /StructParent 1'),
+          form(),
+          font,
+          { objectNumber: 13, body: '<< /Type /StructElem /S /Annot /Pg 3 0 R /K 14 0 R >>' },
+          { objectNumber: 14, body: '<< /Type /OBJR /Obj 10 0 R /Pg 3 0 R >>' },
+        ],
+      }),
+    );
+    const changes = changesOf(report);
+    expect(classOf(changes, 11)).toBe('annotation');
+    expect(classOf(changes, 13)).toBe('content');
+    expect(classOf(changes, 14)).toBe('content');
+    expect(report.certification?.violationAssessment).toBe('violated');
+  });
+
   it('SPEC-VERIFY-VERIFY-INTEGRITY-008 外観から届く構造要素は content のまま', async () => {
     const certified = await createSignedPdf(identity, { docMdpPermission: 3 });
     const withStruct: AppendedObject = {

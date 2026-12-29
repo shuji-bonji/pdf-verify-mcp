@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.49.0] - 2026-12-29
 
 ### Fixed
 
@@ -23,6 +23,10 @@ All notable changes to this project will be documented in this file.
   - Unchanged: an appearance stream rewritten without its annotation, an object no annotation
     references, structure elements and optional-content groups stay `content`
     (SPEC-VERIFY-VERIFY-INTEGRITY-008).
+  - Still `violated`: an annotation added to a **tagged** `P=3` document. The writer also rewrites
+    the structure tree (an `Annot` structure element, an `OBJR`, the parent tree), and those stay
+    `content`. Whether Table 257 lets them ride along with the annotation is undecided
+    (pdf-writer-mcp#106). The specimen in #96 was untagged.
   - Still not detected or still wrong: a Widget's appearance stays `content`, so a visible
     signature added to a `P=2` document is still reported as a violation (#99); a page dictionary
     whose `/Contents` or `/Resources` were pointed at other existing objects is still
