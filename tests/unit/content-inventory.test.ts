@@ -257,6 +257,15 @@ describe('POL-CAUTION-ACTIVE-CONTENT (#21)', () => {
     ).toBe(true);
   });
 
+  // #98: the advisory read as if Table 264 (§12.8.7) listed redaction annotations. They are
+  // counted in addition to that table (§12.5.6.23), as the header of content-inventory.ts says.
+  it('the "not counted" advisory does not put redaction annotations under §12.8.7', () => {
+    const e = evaluatePolicy(facts(null), 'general');
+    const advisory = e.advisories.find((a) => a.includes('could not be taken')) ?? '';
+    expect(advisory).toMatch(/§12\.8\.7 Table 264 counts: scripts, launch\/remote actions;/);
+    expect(advisory).toMatch(/in addition to that table, redaction annotations, §12\.5\.6\.23/);
+  });
+
   it('unreadable objects make the counts lower bounds, said in an advisory', () => {
     const e = evaluatePolicy(facts(inventory({ unreadableObjects: 4 })), 'general');
     expect(

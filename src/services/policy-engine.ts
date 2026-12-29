@@ -270,7 +270,7 @@ const RULES: RuleDef[] = [
       if (f.signaturesNotReadCause === 'missing-objects') {
         return 'Signatures could not be looked for to the end: the cross-reference table was rebuilt and objects the file refers to are missing from it (scope.missingObjects), and no signature dictionary was found. The file may have been cut short or damaged — whether it is signed is unknown; obtain the complete file';
       }
-      return 'Signatures could not be looked for: the document is encrypted and the key could not be derived without a password (ISO 32000-2 §7.6.4.3.2). Whether it is signed, and whether a signature holds, is unknown — supply the password';
+      return 'Signatures could not be looked for: the document is encrypted and the key could not be derived without a password (ISO 32000-2 §7.6.4.3). Whether it is signed, and whether a signature holds, is unknown — supply the password';
     },
   },
   {
@@ -534,7 +534,7 @@ export function evaluatePolicy(facts: PolicyFacts, profileId: PolicyProfileId): 
   }
   if (facts.content === null) {
     advisories.push(
-      'Content inventory (ISO 32000-2 §12.8.7 counts: scripts, launch/remote actions, redaction annotations) could not be taken — record it as "not counted", not as 0',
+      'Content inventory (the ISO 32000-2 §12.8.7 Table 264 counts: scripts, launch/remote actions; and, counted in addition to that table, redaction annotations, §12.5.6.23) could not be taken — record it as "not counted", not as 0',
     );
   } else if (facts.content && facts.content.unreadableObjects > 0) {
     advisories.push(

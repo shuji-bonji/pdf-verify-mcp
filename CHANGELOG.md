@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- `evaluate_policy`: the advisory written when the content inventory could not be taken read as if
+  ISO 32000-2 §12.8.7 Table 264 listed redaction annotations. Table 264 lists the script and action
+  counts; redaction annotations (§12.5.6.23) are counted in addition to it. The sentence now says
+  so (#98). The counts and the verdict are unchanged.
+- `verify_signatures` / `evaluate_policy`: the text written when the key of an encrypted document
+  cannot be derived cited "ISO 32000-2 §7.6.4.3.2" whatever the revision. §7.6.4.3.2 is the
+  algorithm for revision 4 and earlier; revision 6 uses §7.6.4.3.3. The revision is not read at
+  that point, so the text now cites §7.6.4.3. What is still not done: a wrong `password` gets the
+  same sentence as no password (#97, proposed separately).
+
 ## [0.50.0] - 2026-12-29
 
 ### Fixed
