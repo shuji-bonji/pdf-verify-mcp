@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- `verify_integrity`: a visible signature added to a document certified with DocMDP `P=2` or
+  `P=3` is no longer reported as `violated` (#99). The appearance stream a Widget's `/AP` points
+  at (`/Type /XObject /Subtype /Form`) and its font descriptor were classified as `content`
+  whatever referenced them. 0.49.0 fixed this for non-Widget annotations and left Widgets out on
+  purpose: widening it as it stood would have accepted a replaced appearance on a field that was
+  already signed. Not caught earlier because the certified fixtures only ever gained invisible
+  signatures.
+  - What the `/AP` of a Widget reaches is now `form-fill` (role `form field appearance: ...`)
+    when the same update **signed** that field — a signature field with no `/V` before, whose
+    `/V` now points at a signature dictionary the update added
+    (SPEC-VERIFY-VERIFY-INTEGRITY-017) — or **filled it in** — a button, text or choice field
+    that already existed (-018). Only objects the update added count, and a Widget that already
+    existed must have changed nothing but `/AP`, `/AS`, `/V` and `/M`.
+  - Still `content`, so still `violated`: the appearance of a signature field that already had a
+    value, of a newly added non-signature field, of a new signature field whose `/V` points at
+    an older signature; an appearance stream written without its Widget or rewritten under the
+    same object number; an object another Widget the update wrote also reaches; an object page
+    content can draw (-019).
+  - Verified with pyHanko 0.38.2: a visible approval signature after a `P=2` certification, in a
+    new field and in a field that was empty at certification, both read `permitted`.
+  - Not fixed: pyHanko leaves an unreferenced empty appearance stream behind when
+    `append_signature_field` and the signing run on the same writer; that object is still
+    `content`. A newly added visible signature field is accepted whatever its `/Rect`. ISO
+    32000-2 §12.7 and §12.5.5 were not re-read; Table 257 does not mention appearance streams.
+
 ## [0.51.0] - 2026-12-29
 
 ### Fixed

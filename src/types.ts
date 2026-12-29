@@ -454,6 +454,9 @@ export type DocMdpAssessment = 'permitted' | 'violated' | 'indeterminate';
  * of the clause and is stated as such:
  *
  * - `form-fill` — form fields and their widgets. Table 257 P=2: "filling in forms"
+ *   Also what the `/AP` of a Widget reaches, when the same revision signed or
+ *   filled in that Widget and added the object
+ *   (SPEC-VERIFY-VERIFY-INTEGRITY-017 / 018 / 019)
  * - `signature` — signature dictionaries, document timestamps, DSS. P=2: "signing"
  *   (and the P=1 DSS/DTS exception in the same row)
  * - `annotation` — a non-Widget annotation. P=3: "annotation creation, deletion,

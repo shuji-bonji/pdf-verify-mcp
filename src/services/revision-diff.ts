@@ -600,6 +600,78 @@ async function appearanceObjectNumbers(
 }
 
 /* ------------------------------------------------------------------ *
+ * the appearance of a field being signed or filled in
+ * (SPEC-VERIFY-VERIFY-INTEGRITY-017 / 018 / 019)
+ * ------------------------------------------------------------------ */
+
+/** Role of what the /AP of a Widget being signed or filled in reaches */
+const FIELD_APPEARANCE_ROLE = 'form field appearance';
+const FIELD_APPEARANCE_ROLE_UNDETERMINED =
+  'form field appearance (use by page content not determined)';
+/**
+ * Entries that signing or filling in rewrites in a Widget that already
+ * existed: the appearance, its state, the value and the modification date.
+ * /Rect and /F are not here — the place and visibility of the field stay.
+ */
+const WIDGET_VALUE_KEYS: ReadonlySet<string> = new Set(['AP', 'AS', 'V', 'M']);
+/** Field types that are filled in (ISO 32000-2 §12.7.4): button, text, choice */
+const FILLED_FIELD_TYPES: ReadonlySet<string> = new Set(['Btn', 'Tx', 'Ch']);
+/** How far up /Parent an inheritable field entry is looked for */
+const FIELD_PARENT_LIMIT = 32;
+
+/** An inheritable field entry (/FT, /V), read from the Widget or its ancestors. */
+async function inheritedEntry(
+  view: RevisionView,
+  dict: CosDict,
+  key: string,
+): Promise<CosObject | undefined> {
+  let current: CosDict | null = dict;
+  for (let depth = 0; current && depth < FIELD_PARENT_LIMIT; depth += 1) {
+    const value = current.entries.get(key);
+    if (value !== undefined && value.kind !== 'null') return value;
+    const parent = current.entries.get('Parent');
+    current = parent?.kind === 'ref' ? dictOf(await view.load(parent.objectNumber)) : null;
+  }
+  return undefined;
+}
+
+/**
+ * Whether the Widget this revision wrote is a field being signed or filled in:
+ *
+ * - a signature field that had no value before and whose /V is now a
+ *   signature dictionary this same revision added (a new field, or an empty
+ *   one being signed);
+ * - a button, text or choice field that already existed.
+ *
+ * A Widget that already existed must have changed nothing but
+ * `WIDGET_VALUE_KEYS`. A signature field that already had a value, a new
+ * field of another type, and anything that could not be read are not.
+ */
+async function isSignedOrFilledWidget(
+  widget: { objectNumber: number; change: RevisionObjectChange['change'] },
+  view: RevisionView,
+  previousView: RevisionView,
+  addedSignatures: ReadonlySet<number>,
+): Promise<boolean> {
+  const after = dictOf(await view.load(widget.objectNumber));
+  if (!after) return false;
+  const before =
+    widget.change === 'modified' ? dictOf(await previousView.load(widget.objectNumber)) : null;
+  if (widget.change === 'modified') {
+    if (!before) return false;
+    if (changedKeys(before, after).some((key) => !WIDGET_VALUE_KEYS.has(key))) return false;
+  }
+  const fieldType = await inheritedEntry(view, after, 'FT');
+  if (fieldType?.kind !== 'name') return false;
+  if (fieldType.value === 'Sig') {
+    if (before && (await inheritedEntry(previousView, before, 'V')) !== undefined) return false;
+    const value = await inheritedEntry(view, after, 'V');
+    return value?.kind === 'ref' && addedSignatures.has(value.objectNumber);
+  }
+  return before !== null && FILLED_FIELD_TYPES.has(fieldType.value);
+}
+
+/* ------------------------------------------------------------------ *
  * what a rewritten page, page-tree node or catalog changed
  * (SPEC-VERIFY-VERIFY-INTEGRITY-009 / 010 / 011)
  * ------------------------------------------------------------------ */
@@ -971,8 +1043,45 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
       fromAppearance.has(c.objectNumber) &&
       (c.ownClass === 'content' || c.ownClass === 'unknown') &&
       !NEVER_APPEARANCE_TYPES.has(c.peeked?.type ?? '');
+    // SPEC-VERIFY-VERIFY-INTEGRITY-017..019 (#99): what this revision added
+    // below the /AP of a Widget it signed or filled in is part of that form
+    // change. What the /AP of any other Widget it wrote reaches is not.
+    const changedWidgets = peekedCandidates.filter(
+      (c) => c.change !== 'freed' && !c.bookkeeping && c.peeked?.subtype === 'Widget',
+    );
+    const addedSignatures = new Set(
+      peekedCandidates
+        .filter((c) => c.change === 'added' && c.ownClass === 'signature')
+        .map((c) => c.objectNumber),
+    );
+    const eligibleWidgets: number[] = [];
+    const otherWidgets: number[] = [];
+    if (view && previousView) {
+      for (const widget of changedWidgets) {
+        const eligible = await isSignedOrFilledWidget(widget, view, previousView, addedSignatures);
+        (eligible ? eligibleWidgets : otherWidgets).push(widget.objectNumber);
+      }
+    }
+    const fromFieldAppearance =
+      view && eligibleWidgets.length > 0
+        ? await appearanceObjectNumbers(view, eligibleWidgets)
+        : new Set<number>();
+    const fromOtherWidgets =
+      view && fromFieldAppearance.size > 0 && otherWidgets.length > 0
+        ? await appearanceObjectNumbers(view, otherWidgets)
+        : new Set<number>();
+    const isFieldAppearancePart = (c: (typeof peekedCandidates)[number]): boolean =>
+      c.change === 'added' &&
+      fromFieldAppearance.has(c.objectNumber) &&
+      !fromOtherWidgets.has(c.objectNumber) &&
+      !fromAppearance.has(c.objectNumber) &&
+      (c.ownClass === 'content' || c.ownClass === 'unknown') &&
+      !NEVER_APPEARANCE_TYPES.has(c.peeked?.type ?? '');
     let pageContent: Reach = { found: new Set<number>(), complete: true };
-    if (view && peekedCandidates.some(isAppearancePart)) {
+    if (
+      view &&
+      (peekedCandidates.some(isAppearancePart) || peekedCandidates.some(isFieldAppearancePart))
+    ) {
       const here = await pageContentObjectNumbers(view, root);
       const newest = await pageContentOfNewest();
       pageContent = {
@@ -1013,6 +1122,8 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
       const validationData = !bookkeeping && change !== 'freed' && fromDss.has(objectNumber);
       const appearance =
         !validationData && isAppearancePart(candidate) && !pageContent.found.has(objectNumber);
+      const fieldAppearance =
+        !validationData && isFieldAppearancePart(candidate) && !pageContent.found.has(objectNumber);
       let role = describeRole(peeked);
       let changeClass = ownClass;
       if (validationData) {
@@ -1026,6 +1137,12 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
         changeClass = 'annotation';
       } else if (appearance) {
         role = APPEARANCE_ROLE_UNDETERMINED;
+        changeClass = 'unknown';
+      } else if (fieldAppearance && pageContent.complete) {
+        role = role ? `${FIELD_APPEARANCE_ROLE}: ${role}` : FIELD_APPEARANCE_ROLE;
+        changeClass = 'form-fill';
+      } else if (fieldAppearance) {
+        role = FIELD_APPEARANCE_ROLE_UNDETERMINED;
         changeClass = 'unknown';
       }
       const item: RevisionObjectChange = {

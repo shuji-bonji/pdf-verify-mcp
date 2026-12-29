@@ -106,9 +106,31 @@ this from letting a real change through:
 Not covered: on a **tagged** document, a writer that adds an annotation also rewrites the
 structure tree (an `Annot` structure element, an `OBJR`, the parent tree). Those stay `content`,
 so the assessment is still `violated`; whether Table 257 lets them ride along with the annotation
-is open (pdf-writer-mcp#106). The appearance of a Widget stays `content`, so a visible signature added to a P=2
-document is still reported as a violation (#99). A page dictionary whose `/Contents` or
-`/Resources` now point at other existing objects is still `housekeeping` (#100).
+is open (pdf-writer-mcp#106).
+
+What the `/AP` of a Widget reaches is classified as `form-fill` — role `form field appearance` —
+only for a Widget the same update **signed or filled in**, and only for objects that update
+**added** (#99). Classified on its own the appearance stream read as `content`, so a visible
+signature added to a P=2 document was reported as a violation.
+
+| Widget the update wrote | Counts when |
+|---|---|
+| signature field (`/FT /Sig`), new or previously empty | the field had no `/V` before, and `/V` now points at a signature dictionary this update added |
+| button, text or choice field (`/FT` `Btn`, `Tx`, `Ch`) | the Widget already existed |
+
+A Widget that already existed must have changed nothing but `/AP`, `/AS`, `/V` and `/M` — its
+`/Rect` and its annotation flags (`/F`) stay. Everything else keeps its own class, so it is not
+`permitted` at P=2 or P=3: the appearance of a signature field that already had a value, of a
+newly added field that is not a signature field, of a new signature field whose `/V` points at a
+signature that was already there; an appearance stream written without its Widget, or rewritten
+under the same object number; an object the `/AP` of another Widget the update wrote also
+reaches; and an object page content can draw (as for annotations above). Whether the signature
+dictionary is cryptographically valid is `verify_signatures`' answer, not this one.
+
+Not covered: a writer that leaves an unreferenced appearance stream behind (pyHanko, when
+`append_signature_field` and the signing run on the same writer) still reads `violated`, and a
+newly added visible signature field is accepted whatever its `/Rect` — Table 257 permits signing
+and does not distinguish visible from invisible signatures.
 
 ### `violationAssessment` is three-valued
 
