@@ -1,6 +1,6 @@
 ---
-approved:
-pr:
+approved: 2026-12-29
+pr: 104
 implementation: required
 targets: [verify-signatures, evaluate-policy, verify-integrity, validate-conformance]
 ---
