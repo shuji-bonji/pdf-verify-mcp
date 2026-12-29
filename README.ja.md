@@ -49,7 +49,17 @@ PDF の**真正性・準拠性検証**に特化した MCP サーバ — 電子�
 | ページツリーの節点 | なし | `/Kids`・`/Count` だけなら `unknown`、ほかの項目（継承される `/Resources`・`/Rotate` など）は `content` |
 | カタログ | `/AcroForm`・`/DSS`・`/Extensions`・`/Metadata`・`/Version` と、前の版に無かった `/Perms` | `content`（`/Pages`・`/OpenAction`・`/OCProperties`、`/Perms` の削除など） |
 
-`content` と `unknown` のときは、`role` に変わった項目を書きます（例: `page object (changed: /Contents, /Resources)`）。増分が足した新しいページとページツリーの節点は `unknown` です。Table 257 は P=2 からページテンプレートの実体化を許しますが、ページの追加と見分けられないためです。前の版のオブジェクトを読めないときは `unknown` にし、`housekeeping` にはしません。暗号化した文書で、前の版のページがオブジェクトストリームの中にある場合もこれに当たります（リビジョン差分は復号しません）。値は書き方ではなく中身で比べます（`612` と `612.0`、項目の順序）。対象外: trailer の `/Root` を、その増分が書いていない別のカタログに向け直した場合（#103）と、間接参照の `/Resources` の辞書や `/Annots` の配列だけを書き直した場合（今も `unknown`）。
+`content` と `unknown` のときは、`role` に変わった項目を書きます（例: `page object (changed: /Contents, /Resources)`）。増分が足した新しいページとページツリーの節点は `unknown` です。Table 257 は P=2 からページテンプレートの実体化を許しますが、ページの追加と見分けられないためです。前の版のオブジェクトを読めないときは `unknown` にし、`housekeeping` にはしません。暗号化した文書で、前の版のページがオブジェクトストリームの中にある場合もこれに当たります（リビジョン差分は復号しません）。値は書き方ではなく中身で比べます（`612` と `612.0`、項目の順序）。対象外: 間接参照の `/Resources` の辞書や `/Annots` の配列だけを書き直した場合（今も `unknown`）。
+
+trailer はオブジェクトではないので、trailer の `/Root` を別のカタログに向け直すだけの増分は、オブジェクトの一覧に何も出ません。そのため、リビジョンごとに `trailerChanges` も返します。trailer の `/Root`・`/Info`・`/Encrypt` のうち、値が前のリビジョンの trailer と違うものを `{ key, before, after, role, changeClass }` で並べます（`before`・`after` は `"7 0 R"`、`"direct object"`、項目が無いときは `null`）。DocMDP の評価は、これをオブジェクトの変更と同じ規則で読みます（#103）。
+
+| trailer の項目 | `changeClass` |
+|---|---|
+| `/Root` | 前のカタログと今のカタログを、上のカタログの規則で比べます。`housekeeping` か、`content`（`role` に違う項目を書きます）。どちらかを読めないとき、増分の trailer に `/Root` が無いときは `unknown` |
+| `/Info` | `housekeeping` |
+| `/Encrypt` | `content` |
+
+`changes` と `changeCount` に trailer の項目は入りません。`/ID` は報告しません（2 つ目の要素は増分更新のたびに変わります）。
 
 カタログの `/DSS` から辿れるもの（DSS の辞書、その配列の証明書・OCSP の応答・CRL、`/VRI` の辞書、署名ごとの VRI 辞書とその `/Cert`・`/OCSP`・`/CRL`・`/TS`）は、オブジェクト自身の `/Type` にかかわらず `signature`（役割は `DSS / validation-related data`）に分類します。証明書のストリームは `/Length` しか持たず、VRI 辞書は `/Type /VRI` なので、それだけで分類すると `unknown` と `content` になり、P=2・P=3 の文書に DSS を足しただけで違反と報告していました（#42）。Table 257 は、DSS と文書タイムスタンプを足すだけの増分更新を変更と見なしません。
 

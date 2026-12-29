@@ -2,6 +2,51 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- `verify_integrity`: a certified document (DocMDP `P=2` or `P=3`) whose trailer `/Root` was
+  pointed at another catalog already in the file is no longer reported as `permitted` or as
+  `indeterminate` with an empty change list (#103). The revision diff listed only the objects an
+  update wrote, and a trailer is not an object: an update that wrote nothing and only changed
+  `/Root` showed no change at all (`indeterminate`), and the same update with one permitted-looking
+  object beside it (a dictionary with `/Producer` and `/ModDate`) read `permitted`, while a viewer
+  opened a different page tree. Reproduced with a pyHanko-certified `P=2` file: `pdftotext` went
+  from "Pay 100 yen" to "Pay 1,000,000 yen". Not caught earlier because 0.50.0 compared catalogs
+  only when the update rewrote one, and no test changed the trailer without writing the catalog.
+  - Both cases now read `violated`, with `assessmentReason` naming the entry:
+    `trailer /Root (document catalog replaced (changed: /Pages, ...))`
+    (SPEC-VERIFY-VERIFY-INTEGRITY-013, -015).
+
+### Added
+
+- `verify_integrity`: `revisions[].trailerChanges` lists the trailer entries `/Root`, `/Info` and
+  `/Encrypt` whose value differs from the previous revision's trailer, as
+  `{ key, before, after, role, changeClass }`. `null` for the first revision, an empty array when
+  nothing changed. `changes` and `changeCount` are unchanged
+  (SPEC-VERIFY-VERIFY-INTEGRITY-012).
+  - `/Root`: the previous catalog and the new one are compared entry by entry with the rule a
+    rewritten catalog gets (SPEC-VERIFY-VERIFY-INTEGRITY-011). `unknown` when either cannot be
+    read, or when the update's trailer has no `/Root` (-013).
+  - `/Info` is `housekeeping`; `/Encrypt` is `content` (-014).
+  - The markdown response writes one line per entry under the revision heading:
+    `- trailer /Root: 1 0 R → 7 0 R — document catalog replaced (changed: /Pages)` (-016).
+
+### Changed
+
+- `verify_integrity`: an update that writes no object and only changes the trailer's `/Info` now
+  reads `permitted` instead of `indeterminate`, in line with an update that rewrites the `/Info`
+  dictionary. An update whose trailer has no `/Root` reads `indeterminate`; it was read with the
+  previous `/Root` before. Neither shape occurs in the 2,914-file corpus.
+
+### Still not covered
+
+- `/ID` is not reported. A `P=1` document is still judged from the presence of a DSS or document
+  timestamp alone; neither object changes nor trailer entries are read there.
+- ISO 32000-2 Table 15 and §7.5.6 were not re-read for this change. §12.8.2.2 and Table 257 do
+  not mention the trailer; which change a trailer entry counts as is this server's reading.
+
 ## [0.50.0] - 2026-12-29
 
 ### Fixed

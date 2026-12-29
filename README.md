@@ -62,9 +62,24 @@ page-tree node that the update added is `unknown`: Table 257 permits instantiati
 from P=2, and that cannot be told apart from inserting a page. When the previous revision of the
 object cannot be read the class is `unknown`, never `housekeeping` — this includes an encrypted
 document whose earlier page sits inside an object stream, since the diff does not decrypt.
-Values are compared by content, not by spelling (`612` and `612.0`, key order). Not covered: a
-trailer `/Root` pointed at another catalog that the update did not write (#103), and an indirect
-`/Resources` dictionary or `/Annots` array rewritten on its own (still `unknown`).
+Values are compared by content, not by spelling (`612` and `612.0`, key order). Not covered: an
+indirect `/Resources` dictionary or `/Annots` array rewritten on its own (still `unknown`).
+
+A trailer is not an object, so an update that only points the trailer's `/Root` at another
+catalog writes nothing the object list can show. Each revision therefore also reports
+`trailerChanges`: the trailer entries `/Root`, `/Info` and `/Encrypt` whose value differs from the
+previous revision's trailer, as `{ key, before, after, role, changeClass }` (`before` / `after`
+are `"7 0 R"`, `"direct object"`, or `null` when the entry is absent). The DocMDP assessment reads
+them like object changes (#103):
+
+| Trailer entry | `changeClass` |
+|---|---|
+| `/Root` | the previous catalog and the new one are compared with the catalog rule above: `housekeeping`, or `content` with the differing entries in `role`; `unknown` when either cannot be read or the update's trailer has no `/Root` |
+| `/Info` | `housekeeping` |
+| `/Encrypt` | `content` |
+
+`changes` and `changeCount` do not include trailer entries. `/ID` is not reported: its second
+element changes on every update.
 
 Everything the catalog's `/DSS` reaches — the DSS dictionary, the certificates, OCSP responses
 and CRLs in its arrays, the `/VRI` dictionary, each VRI dictionary and its `/Cert`, `/OCSP`, `/CRL`

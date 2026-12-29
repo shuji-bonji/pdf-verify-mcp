@@ -26,6 +26,8 @@ DocMDP is assessed against what the P value actually permits (ISO 32000-2 Table 
 
 violationAssessment is three-valued: "permitted" / "violated" / "indeterminate". **"indeterminate" is not a pass** — it means the chain could not be walked or a changed object's kind could not be read, so nothing could be disproved. The boolean violatedByLaterChanges collapses indeterminate to false for backward compatibility; read violationAssessment when "could not tell" must not be mistaken for "fine".
 
+Each revision also lists trailerChanges: the trailer entries /Root, /Info and /Encrypt whose value differs from the previous revision's trailer ({ key, before, after, role, changeClass }). A trailer is not an object, so an update that only points /Root at another catalog shows nowhere else; the DocMDP assessment reads these like object changes (/Root: the two catalogs are compared entry by entry; /Info: housekeeping; /Encrypt: content).
+
 Also reports an object-level diff of the incremental-update chain: for each revision, which objects were added, rewritten or freed, with the object's /Type and a plain-language role (annotation, form field widget, page object, content stream, …), plus the shortlist of objects written after the last signed range (objectChangesAfterLastSignature). Cross-reference and object streams are flagged as bookkeeping. Where the objects sit on the page is pdf-reader-mcp's answer, not this server's.
 
 Limits of the diff — it is an observation, never a verdict:

@@ -28,6 +28,7 @@ import type {
   RevisionCountCause,
   RevisionObjectChange,
   RevisionSummary,
+  RevisionTrailerChange,
   SignatureField,
   SignatureVerificationReport,
   Truncation,
@@ -550,6 +551,17 @@ function changesAfter(
   return out;
 }
 
+/** Trailer entries changed by revisions appended after `rangeEnd`. */
+function trailerChangesAfter(
+  diff: { revisions: RevisionSummary[] } | null,
+  rangeEnd: number | null,
+): RevisionTrailerChange[] {
+  if (!diff || rangeEnd === null) return [];
+  return diff.revisions
+    .filter((revision) => revision.xrefOffset >= rangeEnd)
+    .flatMap((revision) => revision.trailerChanges ?? []);
+}
+
 /**
  * Decide whether the changes made after certification stay inside what P allows.
  *
@@ -567,10 +579,11 @@ function assessDocMdp(input: {
   laterChanges: boolean;
   laterChangesAppearLtvOnly: boolean;
   changes: RevisionObjectChange[];
+  trailerChanges: RevisionTrailerChange[];
   diffAvailable: boolean;
   chainIncomplete: boolean;
 }): { assessment: DocMdpAssessment; reason: string } {
-  const { permission, laterChanges, laterChangesAppearLtvOnly, changes } = input;
+  const { permission, laterChanges, laterChangesAppearLtvOnly, changes, trailerChanges } = input;
 
   if (!laterChanges) {
     return { assessment: 'permitted', reason: 'nothing was appended after the certified range' };
@@ -611,24 +624,41 @@ function assessDocMdp(input: {
       reason: 'the revision chain is incomplete, so the later changes are not fully represented',
     };
   }
-  if (changes.length === 0) {
+  if (changes.length === 0 && trailerChanges.length === 0) {
     return {
       assessment: 'indeterminate',
       reason: 'bytes were appended after the certified range but no changed object could be listed',
     };
   }
 
-  const offending = changes.filter(
-    (c) => c.changeClass !== 'unknown' && !permitted.has(c.changeClass),
-  );
-  if (offending.length > 0) {
-    const shown = offending
+  // SPEC-VERIFY-VERIFY-INTEGRITY-013: a trailer entry is judged like an object.
+  const outside = (c: { changeClass: DocMdpChangeClass }): boolean =>
+    c.changeClass !== 'unknown' && !permitted.has(c.changeClass);
+  const offendingTrailer = trailerChanges.filter(outside);
+  const offending = changes.filter(outside);
+  if (offending.length + offendingTrailer.length > 0) {
+    const shown = [
+      ...offendingTrailer.map((c) => `trailer /${c.key} (${c.role})`),
+      ...offending.map((c) => `obj ${c.objectNumber} (${c.role ?? c.changeClass})`),
+    ]
       .slice(0, 3)
-      .map((c) => `obj ${c.objectNumber} (${c.role ?? c.changeClass})`)
       .join(', ');
+    const count = offending.length + offendingTrailer.length;
     return {
       assessment: 'violated',
-      reason: `${offending.length} object(s) outside what P=${permission} permits: ${shown}`,
+      reason:
+        offendingTrailer.length > 0
+          ? `${count} change(s) outside what P=${permission} permits: ${shown}`
+          : `${count} object(s) outside what P=${permission} permits: ${shown}`,
+    };
+  }
+  const unknownTrailer = trailerChanges.filter((c) => c.changeClass === 'unknown');
+  if (unknownTrailer.length > 0) {
+    return {
+      assessment: 'indeterminate',
+      reason:
+        `${unknownTrailer.map((c) => `trailer /${c.key} (${c.role})`).join(', ')}: what this ` +
+        'change does could not be read, so whether it stays inside P is not determined',
     };
   }
   const unknown = changes.filter((c) => c.changeClass === 'unknown');
@@ -710,6 +740,7 @@ async function analyze(parsed: ParsedPdf): Promise<Omit<IntegrityReport, 'scope'
       laterChanges,
       laterChangesAppearLtvOnly,
       changes: changesAfter(diff, certRangeEnd),
+      trailerChanges: trailerChangesAfter(diff, certRangeEnd),
       diffAvailable: diff !== null,
       chainIncomplete: diff?.truncated === true || diff?.newestSectionUnreadable === true,
     });
