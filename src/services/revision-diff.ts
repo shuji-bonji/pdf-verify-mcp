@@ -793,6 +793,283 @@ function classifyTreeObject(
 }
 
 /* ------------------------------------------------------------------ *
+ * structure written along with an added annotation
+ * (SPEC-VERIFY-VERIFY-INTEGRITY-021..025, pdf-writer-mcp#106)
+ * ------------------------------------------------------------------ */
+
+const STRUCTURE_ROLE = 'annotation structure';
+/** Nodes one parent-tree walk may visit. Past it, the answer is "not determined". */
+const PARENT_TREE_NODE_LIMIT = 10_000;
+/** Structure tree root entries that tagging an added annotation changes. */
+const STRUCT_ROOT_CARRIED_KEYS: ReadonlySet<string> = new Set([
+  'K',
+  'ParentTree',
+  'ParentTreeNextKey',
+]);
+
+/** A /K value as a list: absent → none, a single kid → one (§14.7.2 Table 355). */
+function kidsOf(dict: CosDict): readonly CosObject[] {
+  const kids = dict.entries.get('K');
+  if (kids === undefined || kids.kind === 'null') return [];
+  return kids.kind === 'array' ? kids.items : [kids];
+}
+
+/**
+ * Whether `after` is `before` with nothing but references to `allowed`
+ * objects inserted: every kid of `before` is still there, in the same order.
+ * Returns the number of inserted kids, or null when the lists differ otherwise.
+ */
+function insertedKids(
+  before: readonly CosObject[],
+  after: readonly CosObject[],
+  allowed: ReadonlySet<number>,
+): number | null {
+  let i = 0;
+  let inserted = 0;
+  for (const kid of after) {
+    const previous = before[i];
+    if (previous !== undefined && writtenForm(previous) === writtenForm(kid)) {
+      i += 1;
+    } else if (kid.kind === 'ref' && allowed.has(kid.objectNumber)) {
+      inserted += 1;
+    } else {
+      return null;
+    }
+  }
+  return i === before.length ? inserted : null;
+}
+
+interface FlatNumberTree {
+  /** key → the value as written (a reference is spelled by number) */
+  entries: Map<number, string>;
+  /** object numbers of the tree's nodes (and of an indirect /Nums or /Kids array) */
+  nodes: Set<number>;
+  /** false when a node could not be read or the limit was hit */
+  complete: boolean;
+}
+
+/** Every key of a number tree (§7.9.7) with its value, read through one view. */
+async function flattenNumberTree(
+  view: RevisionView,
+  root: CosObject | undefined,
+): Promise<FlatNumberTree> {
+  const flat: FlatNumberTree = { entries: new Map(), nodes: new Set(), complete: true };
+  const load = async (value: CosObject | undefined): Promise<CosObject | null> => {
+    if (value?.kind !== 'ref') return value ?? null;
+    if (flat.nodes.has(value.objectNumber) || flat.nodes.size >= PARENT_TREE_NODE_LIMIT) {
+      flat.complete = false; // a loop, or too large to finish
+      return null;
+    }
+    flat.nodes.add(value.objectNumber);
+    const loaded = view.resolves(value.objectNumber) ? await view.load(value.objectNumber) : null;
+    if (loaded === null) flat.complete = false;
+    return loaded;
+  };
+  const stack: (CosObject | undefined)[] = [root];
+  while (stack.length > 0) {
+    const node = dictOf(await load(stack.pop()));
+    if (!node) {
+      flat.complete = false;
+      continue;
+    }
+    const nums = await load(node.entries.get('Nums'));
+    if (nums?.kind === 'array') {
+      for (let i = 0; i + 1 < nums.items.length; i += 2) {
+        const key = nums.items[i];
+        if (key?.kind !== 'integer') {
+          flat.complete = false;
+          continue;
+        }
+        flat.entries.set(key.value, writtenForm(nums.items[i + 1]));
+      }
+      if (nums.items.length % 2 !== 0) flat.complete = false;
+    } else if (node.entries.has('Nums')) {
+      flat.complete = false;
+    }
+    const kids = await load(node.entries.get('Kids'));
+    if (kids?.kind === 'array') stack.push(...kids.items);
+    else if (node.entries.has('Kids')) flat.complete = false;
+  }
+  return flat;
+}
+
+interface StructureCandidate {
+  objectNumber: number;
+  change: RevisionObjectChange['change'];
+  type: string | null;
+  ownClass: DocMdpChangeClass;
+  bookkeeping: boolean;
+}
+
+/**
+ * What a revision wrote into the structure tree only to tag the annotations it
+ * added: the new structure elements whose kids are all object references to
+ * those annotations, those OBJRs, the parents whose /K gained such an element,
+ * the structure tree root, and the parent-tree nodes that gained their keys.
+ *
+ * ISO 32000-2 Table 257 says nothing about the structure tree. Counting this as
+ * part of "annotation creation" is this server's reading, not the standard's.
+ */
+async function annotationStructure(
+  candidates: readonly StructureCandidate[],
+  view: RevisionView,
+  previousView: RevisionView,
+  root: CosObject | undefined,
+  previousRoot: CosObject | undefined,
+): Promise<Map<number, Reclassified>> {
+  const result = new Map<number, Reclassified>();
+  const live = candidates.filter((c) => !c.bookkeeping && c.change !== 'freed');
+  const addedAnnotations = new Set(
+    live
+      .filter((c) => c.change === 'added' && c.ownClass === 'annotation')
+      .map((c) => c.objectNumber),
+  );
+  if (addedAnnotations.size === 0) return result;
+  const added = new Set(live.filter((c) => c.change === 'added').map((c) => c.objectNumber));
+
+  // 021 — added elements whose kids are all OBJRs to annotations added here.
+  const elements = new Set<number>();
+  for (const candidate of live) {
+    if (candidate.change !== 'added' || candidate.type !== 'StructElem') continue;
+    const element = dictOf(await view.load(candidate.objectNumber));
+    if (!element) continue;
+    const kids = kidsOf(element);
+    const objrs: number[] = [];
+    let onlyAnnotations = kids.length > 0;
+    for (const kid of kids) {
+      // An OBJR written here is either a new object or a direct dictionary.
+      if (kid.kind === 'ref' && !added.has(kid.objectNumber)) {
+        onlyAnnotations = false;
+        break;
+      }
+      const objr = dictOf(kid.kind === 'ref' ? await view.load(kid.objectNumber) : kid);
+      const type = objr?.entries.get('Type');
+      const target = objr?.entries.get('Obj');
+      if (
+        type?.kind !== 'name' ||
+        type.value !== 'OBJR' ||
+        target?.kind !== 'ref' ||
+        !addedAnnotations.has(target.objectNumber)
+      ) {
+        onlyAnnotations = false;
+        break;
+      }
+      if (kid.kind === 'ref') objrs.push(kid.objectNumber);
+    }
+    if (!onlyAnnotations) continue;
+    elements.add(candidate.objectNumber);
+    result.set(candidate.objectNumber, {
+      changeClass: 'annotation',
+      role: `${STRUCTURE_ROLE}: structure element of an added annotation`,
+    });
+    for (const objr of objrs) {
+      result.set(objr, {
+        changeClass: 'annotation',
+        role: `${STRUCTURE_ROLE}: object reference (OBJR) to an added annotation`,
+      });
+    }
+  }
+  if (elements.size === 0) return result;
+
+  // 024 — the parent tree may only gain keys whose value is one of `elements`.
+  const rootOf = async (v: RevisionView, catalog: CosObject | undefined) =>
+    dictOf(
+      await (async () => {
+        const dict = dictOf(catalog?.kind === 'ref' ? await v.load(catalog.objectNumber) : catalog);
+        const structRoot = dict?.entries.get('StructTreeRoot');
+        return structRoot?.kind === 'ref' ? v.load(structRoot.objectNumber) : structRoot;
+      })(),
+    );
+  const structRoot = await rootOf(view, root);
+  const previousStructRoot = await rootOf(previousView, previousRoot);
+  const tree = await flattenNumberTree(view, structRoot?.entries.get('ParentTree'));
+  const previousTree = await flattenNumberTree(
+    previousView,
+    previousStructRoot?.entries.get('ParentTree'),
+  );
+  const elementRefs = new Set([...elements].map((n) => `${n} 0 R`));
+  let existingKeyChanged = false;
+  for (const [key, value] of previousTree.entries) {
+    if (tree.entries.get(key) !== value) existingKeyChanged = true;
+  }
+  let gained = 0;
+  let gainedOther = false;
+  for (const [key, value] of tree.entries) {
+    if (previousTree.entries.has(key)) continue;
+    if (elementRefs.has(value)) gained += 1;
+    else gainedOther = true;
+  }
+  const treeRead = tree.complete && previousTree.complete;
+  const treeOk = treeRead && !existingKeyChanged && !gainedOther;
+  for (const candidate of live) {
+    if (!tree.nodes.has(candidate.objectNumber) || result.has(candidate.objectNumber)) continue;
+    if (!treeRead) {
+      result.set(candidate.objectNumber, {
+        changeClass: 'unknown',
+        role: `${STRUCTURE_ROLE} (parent tree not readable in this or the previous revision)`,
+      });
+    } else if (existingKeyChanged) {
+      result.set(candidate.objectNumber, {
+        changeClass: 'content',
+        role: 'parent tree (a key of the previous revision changed or was removed)',
+      });
+    } else if (treeOk && gained > 0) {
+      result.set(candidate.objectNumber, {
+        changeClass: 'annotation',
+        role: `${STRUCTURE_ROLE}: parent tree entry of an added annotation`,
+      });
+    }
+  }
+
+  // 022 / 023 — a rewritten element or root whose only change carries `elements`.
+  for (const candidate of live) {
+    if (candidate.change !== 'modified' || result.has(candidate.objectNumber)) continue;
+    if (candidate.type !== 'StructElem' && candidate.type !== 'StructTreeRoot') continue;
+    const before = dictOf(await previousView.load(candidate.objectNumber));
+    const after = dictOf(await view.load(candidate.objectNumber));
+    if (!before || !after) {
+      result.set(candidate.objectNumber, {
+        changeClass: 'unknown',
+        role: 'logical structure (previous revision not readable)',
+      });
+      continue;
+    }
+    const changed = changedKeys(before, after);
+    if (changed.length === 0) continue;
+    const isRoot = candidate.type === 'StructTreeRoot';
+    const outside = changed.filter((key) =>
+      isRoot ? !STRUCT_ROOT_CARRIED_KEYS.has(key) : key !== 'K',
+    );
+    let carried = outside.length === 0;
+    if (carried && changed.includes('K')) {
+      const inserted = insertedKids(kidsOf(before), kidsOf(after), elements);
+      carried = inserted !== null && inserted > 0;
+    }
+    if (carried && isRoot && changed.includes('ParentTreeNextKey')) {
+      const was = before.entries.get('ParentTreeNextKey');
+      const now = after.entries.get('ParentTreeNextKey');
+      carried = now?.kind === 'integer' && (was?.kind !== 'integer' || now.value > was.value);
+    }
+    if (carried && isRoot && !treeRead) {
+      result.set(candidate.objectNumber, {
+        changeClass: 'unknown',
+        role: `${STRUCTURE_ROLE} (parent tree not readable in this or the previous revision)`,
+      });
+      continue;
+    }
+    if (carried && isRoot && !treeOk) carried = false;
+    if (!carried) continue; // stays what its own bytes say: content
+    result.set(candidate.objectNumber, {
+      changeClass: 'annotation',
+      role: isRoot
+        ? `${STRUCTURE_ROLE}: structure tree root (changed: ${changed.map((k) => `/${k}`).join(', ')})`
+        : `${STRUCTURE_ROLE}: parent of the structure element of an added annotation`,
+    });
+  }
+  return result;
+}
+
+/* ------------------------------------------------------------------ *
  * what a revision's trailer changed (SPEC-VERIFY-VERIFY-INTEGRITY-012 / 013)
  * ------------------------------------------------------------------ */
 
@@ -1117,6 +1394,25 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
       }
     }
 
+    // SPEC-VERIFY-VERIFY-INTEGRITY-021..025 (pdf-writer-mcp#106): what this
+    // revision wrote into the structure tree only to tag an annotation it added.
+    const structureObjects =
+      view && previousView
+        ? await annotationStructure(
+            peekedCandidates.map((c) => ({
+              objectNumber: c.objectNumber,
+              change: c.change,
+              type: c.peeked?.type ?? null,
+              ownClass: c.ownClass,
+              bookkeeping: Boolean(c.bookkeeping),
+            })),
+            view,
+            previousView,
+            root,
+            previousRoot,
+          )
+        : new Map<number, Reclassified>();
+
     const typed = peekedCandidates.map((candidate) => {
       const { objectNumber, entry, change, peeked, bookkeeping, ownClass } = candidate;
       const validationData = !bookkeeping && change !== 'freed' && fromDss.has(objectNumber);
@@ -1131,6 +1427,9 @@ export async function diffRevisions(input: RevisionDiffInput): Promise<RevisionD
         changeClass = 'signature';
       } else if (treeObjects.has(objectNumber)) {
         const reclassified = treeObjects.get(objectNumber);
+        if (reclassified) ({ role, changeClass } = reclassified);
+      } else if (structureObjects.has(objectNumber)) {
+        const reclassified = structureObjects.get(objectNumber);
         if (reclassified) ({ role, changeClass } = reclassified);
       } else if (appearance && pageContent.complete) {
         role = role ? `${APPEARANCE_ROLE}: ${role}` : APPEARANCE_ROLE;

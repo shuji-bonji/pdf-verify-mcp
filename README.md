@@ -103,10 +103,39 @@ this from letting a real change through:
 - an appearance stream rewritten without its annotation being rewritten, an object no annotation
   references, and structure elements or optional-content groups stay `content`.
 
-Not covered: on a **tagged** document, a writer that adds an annotation also rewrites the
-structure tree (an `Annot` structure element, an `OBJR`, the parent tree). Those stay `content`,
-so the assessment is still `violated`; whether Table 257 lets them ride along with the annotation
-is open (pdf-writer-mcp#106).
+On a **tagged** document, a writer that adds an annotation also writes into the structure tree,
+because PDF/UA wants the annotation tagged. Those objects are classified as `annotation` — role
+`annotation structure` — when they do nothing but tag an annotation the same update added
+(pdf-writer-mcp#106):
+
+| Object | Counts when |
+|---|---|
+| a new structure element, and its `OBJR` | every kid in `/K` is an object reference (`OBJR`) whose `/Obj` is a non-Widget annotation this update added |
+| a rewritten structure element | nothing changed but `/K`, which only gained such new elements; the kids it had are all there, in the same order |
+| the rewritten structure tree root | nothing changed but `/K` (as above), `/ParentTree` and a larger `/ParentTreeNextKey` |
+| a parent-tree node | the tree only gained keys whose value is such a new element; no key it had changed |
+
+Everything else in the structure tree keeps its class, so it is still `violated` at P=3: an
+existing element whose `/S`, `/Alt` or `/Pg` changed, a new element that is not about an added
+annotation (it has marked content, no kids, or points at an annotation that was already there),
+kids removed or reordered, a changed `/RoleMap`. When the parent tree of this or the previous
+revision cannot be read, its nodes are `unknown` and the assessment is `indeterminate`.
+
+**This is a reading, not a rule of the standard.** Table 257 of ISO 32000-2 lets P=3 create,
+delete and modify annotations and does not mention the structure tree. When the assessment is
+`permitted` on this ground, `assessmentReason` says so. Measured on 2026-12-30 with a P=3
+certified, tagged file to which pdf-writer-mcp 0.45.1 added a text annotation:
+
+| Validator | That file | An existing element's `/S` rewritten | A new element unrelated to any annotation |
+|---|---|---|---|
+| iText 9.2.0 (`DocumentRevisionsValidator`) | VALID | INVALID | INVALID |
+| EU DSS 6.5.2 | passes, with two warnings caused by the page's new `/Tabs` entry (none when `/Tabs` was there before signing) | warnings | no warning |
+| pyHanko 0.38.2 | rejected | rejected | rejected |
+
+iText draws the same line as this server. DSS accepts any addition under the structure tree root.
+pyHanko rejects every non-form annotation on a P=3 file, tagged or not, and warns that its diff
+policy was not designed for P=3. Acrobat was not measured. Not covered: the structure elements
+removed along with a deleted annotation stay `content`.
 
 What the `/AP` of a Widget reaches is classified as `form-fill` — role `form field appearance` —
 only for a Widget the same update **signed or filled in**, and only for objects that update

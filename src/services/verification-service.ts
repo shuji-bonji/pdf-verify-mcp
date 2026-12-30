@@ -574,6 +574,13 @@ function trailerChangesAfter(
  * The fix is not a stricter threshold but a different question: **what kind of
  * change was it**, which the object-level diff already answers.
  */
+/** Role prefix `revision-diff.ts` gives to structure written to tag an added annotation. */
+const ANNOTATION_STRUCTURE_ROLE = 'annotation structure';
+const ANNOTATION_STRUCTURE_NOTE =
+  'The structure tree entries written to tag the added annotation(s) were counted as part of ' +
+  'creating those annotations. ISO 32000-2 Table 257 does not mention the structure tree, so this ' +
+  'is how pdf-verify-mcp reads it; another validator may judge the same file differently.';
+
 function assessDocMdp(input: {
   permission: number;
   laterChanges: boolean;
@@ -670,9 +677,16 @@ function assessDocMdp(input: {
         'stream), so whether they stay inside P is not determined',
     };
   }
+  // SPEC-VERIFY-VERIFY-INTEGRITY-021..024: say that this pass rests on a reading
+  // of Table 257 other validators may not share (proposal, decision 3).
+  const taggedAnnotation = changes.some(
+    (c) => c.changeClass === 'annotation' && c.role?.startsWith(ANNOTATION_STRUCTURE_ROLE),
+  );
   return {
     assessment: 'permitted',
-    reason: `every later change is of a kind P=${permission} permits`,
+    reason: taggedAnnotation
+      ? `every later change is of a kind P=${permission} permits. ${ANNOTATION_STRUCTURE_NOTE}`
+      : `every later change is of a kind P=${permission} permits`,
   };
 }
 

@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- `verify_integrity` / `evaluate_policy`: an annotation added to a **tagged** document certified
+  with DocMDP P=3 is no longer reported as a violation only because the writer also tagged it
+  (pdf-writer-mcp#106). What an update writes into the structure tree to tag an annotation it added
+  is now classified as `annotation`, with a role that starts with `annotation structure`: the new
+  structure element whose kids are all object references (`OBJR`) to such annotations, those
+  `OBJR`s, a parent element whose `/K` only gained that element, the structure tree root when only
+  `/K`, `/ParentTree` and a larger `/ParentTreeNextKey` changed, and parent-tree nodes that only
+  gained keys for those elements.
+  - Before: these were `content` (the untyped parent tree: `unknown`), so the assessment was
+    `violated` and `evaluate_policy` returned `human_review_required`. The same annotation on an
+    untagged document was `permitted`.
+  - **This is a reading, not a rule of the standard.** ISO 32000-2 Table 257 lets P=3 create,
+    delete and modify annotations and does not mention the structure tree. When the assessment is
+    `permitted` on this ground, `assessmentReason` now says so. Other validators differ: iText
+    9.2.0 draws the same line and reports such a file VALID; EU DSS 6.5.2 accepts any addition
+    under the structure tree root and warns only about a `/Tabs` entry added to the page; pyHanko
+    0.38.2 rejects every non-form annotation on a P=3 file. Acrobat was not measured.
+  - What can still not pass at P=3: an existing structure element whose `/S`, `/Alt` or `/Pg`
+    changed; a new element that has marked content, no kids, or points at an annotation that was
+    already there; kids removed or reordered; a changed `/RoleMap`; a parent-tree key of the
+    previous revision changed or removed (now `content` instead of `unknown`). A parent tree that
+    cannot be read in this or the previous revision is `unknown`, so the assessment is
+    `indeterminate`. At P=1 and P=2 the annotation itself is outside the permission, as before.
+  - Not covered: structure elements removed along with a deleted annotation stay `content`.
+
 ## [0.52.1] - 2026-12-29
 
 ### Fixed

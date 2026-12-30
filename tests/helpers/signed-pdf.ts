@@ -397,6 +397,13 @@ export interface BuildPdfOptions {
   cms?: CmsSignatureExtras;
   /** Add an unreferenced stream of this many bytes, to make the file large */
   paddingBytes?: number;
+  /**
+   * Make the document tagged: a structure tree root, a Document element, a
+   * parent tree and one P element for the page content (MCID 0). The four
+   * objects take the next free numbers in that order — 7, 8, 9, 10 when no
+   * other option adds objects. The page gets /StructParents 0.
+   */
+  tagged?: boolean;
 }
 
 export interface CmsSignatureExtras {
@@ -512,11 +519,30 @@ function buildTemplate(options: BuildPdfOptions): PdfTemplate {
     nextObj++;
   }
 
+  let structure = '';
+  if (options.tagged) {
+    const [rootNo, documentNo, parentTreeNo, paragraphNo] = [
+      nextObj,
+      nextObj + 1,
+      nextObj + 2,
+      nextObj + 3,
+    ];
+    structure = ` /MarkInfo << /Marked true >> /StructTreeRoot ${rootNo} 0 R`;
+    extraObjects.push(
+      `${rootNo} 0 obj\n<< /Type /StructTreeRoot /K ${documentNo} 0 R /ParentTree ${parentTreeNo} 0 R /ParentTreeNextKey 1 >>\nendobj\n`,
+      `${documentNo} 0 obj\n<< /Type /StructElem /S /Document /P ${rootNo} 0 R /K [${paragraphNo} 0 R] >>\nendobj\n`,
+      `${parentTreeNo} 0 obj\n<< /Nums [0 [${paragraphNo} 0 R]] >>\nendobj\n`,
+      `${paragraphNo} 0 obj\n<< /Type /StructElem /S /P /P ${documentNo} 0 R /Pg 3 0 R /K 0 >>\nendobj\n`,
+    );
+    nextObj += 4;
+  }
+  const structParents = options.tagged ? ' /StructParents 0' : '';
+
   const streamContent = 'BT 72 720 Td (Hello pdf-verify) Tj ET';
   const objects: string[] = [
-    `1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /SigFlags 3 >>${perms}${metadata}${dssEntry} >>\nendobj\n`,
+    `1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /SigFlags 3 >>${perms}${metadata}${dssEntry}${structure} >>\nendobj\n`,
     `2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n`,
-    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Annots [4 0 R] /Contents 6 0 R >>\nendobj\n`,
+    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << >> /Annots [4 0 R] /Contents 6 0 R${structParents} >>\nendobj\n`,
     `4 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Sig /T (Signature1) /Rect [0 0 0 0] /F 132 /P 3 0 R /V 5 0 R >>\nendobj\n`,
     `5 0 obj\n<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /${subFilter} /ByteRange ${byteRangePlaceholder} /Contents ${contentsPlaceholder} /M (D:20260712120000+09'00') /Reason (Unit test) /Location (Fixture)${reference} >>\nendobj\n`,
     `6 0 obj\n<< /Length ${streamContent.length} >>\nstream\n${streamContent}\nendstream\nendobj\n`,
