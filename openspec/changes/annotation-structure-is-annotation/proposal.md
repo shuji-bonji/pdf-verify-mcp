@@ -1,6 +1,6 @@
 ---
-approved:
-pr:
+approved: 2026-12-30
+pr: 107
 implementation: required
 targets: [verify-integrity]
 ---
